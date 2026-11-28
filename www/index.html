@@ -682,7 +682,7 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 </div>
 <div id="app"></div>
 <input type="file" id="f" accept=".png,.json,image/png,application/json" multiple hidden><input type="file" id="fa" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden>
-<script>var VER=50,PUB='0.1';try{
+<script>var VER=51,PUB='0.1';try{
  const L=localStorage,o=L.getItem('hearth_ota'),m=o&&o.match(/var VER=(\d+)/),ov=m?+m[1]:0;
  /* A truncated download must never be written over the running app: that is
     how you get a half-rendered screen with pieces missing. */
@@ -774,6 +774,12 @@ const THEMES=[
 /* Release notes under Profile → What's new. Newest first; items are plain
    text and are escaped when the catalog renders them. */
 const CHANGELOG=[
+ {v:51,when:'28 November 2026',title:'Take your characters with you',items:[
+  "Export any character as a PNG card with the portrait and character data inside.",
+  "Export a JSON card with the same text, attached lorebooks and Hearth images.",
+  "Both formats can be imported back into Hearth.",
+  "Export from a character page or from Chat options → Character."
+ ]},
  {v:50,when:'27 November 2026',title:'A place to read and write',items:[
   "Switch between Chat, Reader and Notebook inside a conversation.",
   "Reader keeps your place and lets you adjust line spacing.",
@@ -1077,6 +1083,129 @@ async function dl(n,t,mime='application/json'){
  // 4. Android share sheet only as the final fallback.
  try{const f=new File([t],n,{type:mime});if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e?.name==='AbortError')return}
  try{await navigator.clipboard.writeText(t);toast('Copied to clipboard. Paste it into a note to keep it.')}catch(e){toast('Couldn’t save the file')}}
+/* Character cards leave Hearth as a standard V2 JSON card or as a PNG with
+   the same JSON in a tEXt chunk. The PNG keeps the portrait; the JSON keeps
+   the text, lorebooks and Hearth's extra images so a round trip is complete. */
+const b64bytes=s=>Uint8Array.from(atob(String(s||'')),c=>c.charCodeAt(0));
+const bytesB64=b=>{let s='';for(let i=0;i<b.length;i+=0x8000)s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000));return btoa(s)};
+const b64text=s=>bytesB64(new TextEncoder().encode(String(s)));
+const asciiBytes=s=>{const a=new Uint8Array(s.length);for(let i=0;i<s.length;i++)a[i]=s.charCodeAt(i)&255;return a};
+function joinBytes(...parts){const n=parts.reduce((a,p)=>a+p.length,0),out=new Uint8Array(n);let o=0;for(const p of parts){out.set(p,o);o+=p.length}return out}
+const be32=n=>Uint8Array.of((n>>>24)&255,(n>>>16)&255,(n>>>8)&255,n&255);
+const u32=(b,p)=>(((b[p]<<24)>>>0)+((b[p+1]<<16)|(b[p+2]<<8)|b[p+3]));
+let crcTable;
+function crc32(bytes){
+ if(!crcTable){crcTable=[];for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;crcTable[n]=c>>>0}}
+ let c=0xffffffff;for(const b of bytes)c=crcTable[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0}
+function pngSetText(png,key,text){
+ png=png instanceof Uint8Array?png:new Uint8Array(png);
+ const sig=Uint8Array.of(137,80,78,71,13,10,26,10);
+ for(let i=0;i<8;i++)if(png[i]!==sig[i])throw Error('Not a PNG image');
+ const chunks=[];let p=8;
+ while(p+12<=png.length){
+  const n=u32(png,p),end=p+12+n;
+  if(end>png.length)throw Error('PNG image is incomplete');
+  const type=lat(png.slice(p+4,p+8));
+  if(type==='tEXt'){
+   const body=png.slice(p+8,p+8+n),z=body.indexOf(0),kw=z>=0?lat(body.slice(0,z)):'';
+   if(kw==='chara'||kw==='ccv3'){p=end;continue}
+  }
+  chunks.push(png.slice(p,end));p=end;
+  if(type==='IEND')break;
+ }
+ const body=joinBytes(asciiBytes(key),Uint8Array.of(0),asciiBytes(text));
+ const chunk=joinBytes(be32(body.length),asciiBytes('tEXt'),body,be32(crc32(joinBytes(asciiBytes('tEXt'),body))));
+ const iend=chunks.findIndex(c=>lat(c.slice(4,8))==='IEND');
+ if(iend>=0)chunks.splice(iend,0,chunk);else chunks.push(chunk);
+ return joinBytes(sig,...chunks);
+}
+function charBook(c){
+ const ids=S.links?.[c.id]||[],books=ids.map(id=>(S.books||[]).find(b=>b.id===id)).filter(Boolean);
+ if(!books.length)return null;
+ const entries=[];let order=0;
+ for(const b of books)for(const e of (b.entries||[])){
+  if(!e||!e.content)continue;
+  entries.push({keys:(e.keys||[]).filter(Boolean),content:e.content,enabled:e.on!==false,insertion_order:order,
+   case_sensitive:false,name:e.name||'',priority:10,id:order,comment:e.name||'',selective:false,
+   secondary_keys:[],constant:!!e.constant,position:'before_char',
+   extensions:{hearth:{sticky:e.sticky||0,delay:e.delay||0,cooldown:e.cooldown||0}}});
+  order++;
+ }
+ if(!entries.length)return null;
+ return {name:books.length===1?books[0].name:(c.name||'Character')+' lore',
+  description:books.map(b=>b.desc).filter(Boolean).join('\n\n'),entries,
+  extensions:{hearth:{books:books.map(b=>b.name)}}};
+}
+function charCard(c){
+ const ext={rag:c.rag||'',build:VER};
+ for(const k of ['img','banner','bgimg','bg','fp','site'])if(c[k])ext[k]=c[k];
+ const d={name:c.name,description:c.desc||'',personality:c.pers||'',scenario:c.scen||'',
+  first_mes:c.first||'',mes_example:c.ex||'',creator_notes:c.about||'',system_prompt:c.sys||'',
+  post_history_instructions:'',alternate_greetings:(c.alts||[]).filter(Boolean),
+  character_book:charBook(c),tags:(c.tags||[]).filter(Boolean),creator:c.creator||'',
+  character_version:'1.0',extensions:{hearth:ext}};
+ if(!d.character_book)delete d.character_book;
+ return {spec:'chara_card_v2',spec_version:'2.0',data:d};
+}
+const dataUrlBytes=u=>{const m=/^data:[^,]*;base64,(.*)$/i.exec(String(u||''));if(!m)throw Error('Unsupported image data');return b64bytes(m[1])};
+const canvasBytes=cv=>dataUrlBytes(cv.toDataURL('image/png'));
+function imagePng(src,size=512){
+ return new Promise((resolve,reject)=>{
+  const img=new Image();
+  img.onload=()=>{try{
+   const cv=document.createElement('canvas');cv.width=cv.height=size;const x=cv.getContext('2d');
+   if(!x)throw Error('Canvas is unavailable');
+   const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()||'#17121f';
+   x.fillStyle=bg;x.fillRect(0,0,size,size);
+   const k=Math.max(size/img.width,size/img.height),w=img.width*k,h=img.height*k;
+   x.drawImage(img,(size-w)/2,(size-h)/2,w,h);
+   resolve(canvasBytes(cv));
+  }catch(e){reject(e)}};
+  img.onerror=()=>reject(Error('The portrait could not be read'));
+  img.src=src;
+ });
+}
+function placeholderPng(c,size=512){
+ const cv=document.createElement('canvas');cv.width=cv.height=size;const x=cv.getContext('2d');
+ if(!x)throw Error('Canvas is unavailable');
+ const bg=getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()||'#17121f';
+ const ac=getComputedStyle(document.documentElement).getPropertyValue('--ac').trim()||'#ff8fd8';
+ const g=x.createLinearGradient(0,0,size,size);g.addColorStop(0,bg);g.addColorStop(1,ac);
+ x.fillStyle=g;x.fillRect(0,0,size,size);
+ x.fillStyle=bg;x.globalAlpha=.72;x.font='700 '+Math.round(size*.46)+'px Georgia,serif';
+ x.textAlign='center';x.textBaseline='middle';x.fillText(first(c.name),size/2,size/2+size*.03);
+ return canvasBytes(cv);
+}
+async function charPngBase(c){
+ let last;
+ for(const src of [c.img,c.banner])if(src){try{return await imagePng(src)}catch(e){last=e}}
+ try{return placeholderPng(c)}catch(e){last=last||e}
+ try{const r=await fetch('icon-512.png');if(r.ok)return new Uint8Array(await r.arrayBuffer())}catch(e){}
+ throw last||Error('No portrait could be drawn');
+}
+async function charPng(c){return pngSetText(await charPngBase(c),'chara',b64text(JSON.stringify(charCard(c))))}
+function safeFile(name,ext){const s=String(name||'character').replace(/[\\/:*?"<>|\u0000-\u001f]+/g,'-').replace(/^[. ]+|[. ]+$/g,'').slice(0,80)||'character';return s+'.'+ext}
+async function dlBin(n,bytes,mime='application/octet-stream'){
+ const C=window.Capacitor,FS=C?.Plugins?.Filesystem,native=!!C?.isNativePlatform?.();
+ if(native&&FS){
+  try{try{await FS.requestPermissions()}catch(e){}
+   try{await FS.writeFile({path:'Hearth/'+n,data:bytesB64(bytes),directory:'DOCUMENTS',recursive:true});toast('Saved to Documents/Hearth/'+n);return}catch(e){}
+  }catch(e){}
+ }
+ // The Termux backup receiver only accepts JSON, so binary files skip it.
+ if(!native){
+  try{const url=URL.createObjectURL(new Blob([bytes],{type:mime})),a=document.createElement('a');a.href=url;a.download=n;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);toast('Downloading '+n);return}catch(e){}
+ }
+ try{const f=new File([bytes],n,{type:mime});if(navigator.canShare?.({files:[f]})){await navigator.share({files:[f]});return}}catch(e){if(e?.name==='AbortError')return}
+ toast('Couldn’t save the file');
+}
+async function exportChar(c,format){
+ const n=safeFile(c.name,format==='png'?'png':'json');
+ try{
+  if(format==='png')await dlBin(n,await charPng(c),'image/png');
+  else await dl(n,JSON.stringify(charCard(c),null,2),'application/json');
+ }catch(e){toast('Couldn’t export the card: '+e.message)}
+}
 /* ---------- updates ---------- */
 const UPD_KEY='hearth_upd',UPD_OTA='hearth_ota',UPD_BAD='hearth_ota_bad',UPD_ETAG='hearth_ota_etag';
 function updMeta(){try{return JSON.parse(localStorage.getItem(UPD_KEY)||'{}')||{}}catch(e){return{}}}
@@ -1243,8 +1372,9 @@ function normBook(j,name){const raw=j.entries||[],list=(Array.isArray(raw)?raw:O
   name:e.comment||e.name||'',keys:[].concat(e.keys||e.key||[]).filter(Boolean),content:e.content||e.entry||'',
   constant:!!e.constant,sticky:e.sticky||0,delay:e.delay||0,cooldown:e.cooldown||0,on:e.enabled!==false&&!e.disable})).filter(e=>e.content)}}
 function addChar(j,img,fname,about){const d=j.data||j;if(!d.name)throw Error('No character data found');
+ const h=d.extensions?.hearth||{};
  const c={id:uid(),name:d.name,desc:d.description||'',pers:d.personality||'',scen:d.scenario||'',
-  first:d.first_mes||'',alts:d.alternate_greetings||[],creator:d.creator||'',about:cleanNote(about||d.creator_notes),tags:d.tags||[],created:Date.now(),updated:Date.now(),src:'Imported',ex:d.mes_example||'',sys:d.system_prompt||'',img};
+  first:d.first_mes||'',alts:d.alternate_greetings||[],creator:d.creator||'',about:cleanNote(about||d.creator_notes),tags:d.tags||[],created:Date.now(),updated:Date.now(),src:'Imported',ex:d.mes_example||'',sys:d.system_prompt||'',rag:h.rag||'',img:img||h.img||'',banner:h.banner||'',bgimg:h.bgimg||'',bg:h.bg||'',fp:h.fp||'',site:h.site||''};
  S.chars.push(c);
  const cb=d.character_book||j.character_book;
  if(bookCount(cb)){const b=normBook(cb,d.name+' lore');S.books.push(b);S.links[c.id]=[b.id]}
@@ -1470,7 +1600,7 @@ function charView(c,pv){
   +sec('About',c.about)+(c.about?(c.id?`<button class="lnk" style="color:var(--ac);margin-top:6px" data-a="cfind" data-id="${c.id}">${I('retry','sm')} Refresh About from the hub</button>`:''):`<h2 class="h2">About</h2><p class="ps">No About yet.${c.id?` <button class="lnk" style="color:var(--ac)" data-a="cfind" data-id="${c.id}">Find it on the hub</button>`:''}</p>`)+meta;
  const card=sec('Description',c.desc)+sec('Personality',c.pers)+sec('Scenario',c.scen)+sec('Definition',c.ex)+((S.links[c.id]||[]).length?`<h2 class="h2">Lorebooks</h2><div class="tags">${S.links[c.id].map(i=>S.books.find(b=>b.id===i)).filter(Boolean).map(b=>`<span class="chip">📖 ${esc(b.name)}</span>`).join('')}</div>`:'')
   ;
- return`<header><button class="ib big" data-a="home" aria-label="Home">${I('home')}</button><button class="ib big" data-a="${pv?'pback':'home'}" aria-label="Back">${I('back')}</button></header><main><div class="hero">${img?`<img src="${img}" alt="">`:`<div class="ph">${esc(c.name[0])}</div>`}</div>
+ return`<header><button class="ib big" data-a="home" aria-label="Home">${I('home')}</button><button class="ib big" data-a="${pv?'pback':'home'}" aria-label="Back">${I('back')}</button>${pv?'':'<span style="flex:1"></span><button class="ib big" data-a="cexp" aria-label="Export character" title="Export character">'+I('download')+'</button>'}</header><main><div class="hero">${img?`<img src="${img}" alt="">`:`<div class="ph">${esc(c.name[0])}</div>`}</div>
  <div class="ctr"><h1>${esc(c.name)}</h1><p class="ps" style="margin:0 0 4px">${esc(strip(c.about||'').slice(0,110))}${(c.about||'').length>110?'…':''}</p>${c.creator?`<p class="note" style="margin:0 0 14px">By ${esc(c.creator)}</p>`:'<div style="height:14px"></div>'}</div>
  ${pv?`<button class="btn full" data-a="pimp">${I('download')} Import</button>`:`<button class="btn full" data-a="open" data-id="${c.id}">💬 ${has?'Continue chat':'Chat now'}</button>`}
  ${pv?`<div class="acts" style="margin-top:10px"><button class="btn s" style="flex:1" data-a="pback">${V.pq?.length>1?'Skip':'Cancel'}</button></div>`:`<div class="acts" style="margin-top:10px"><button class="btn s" style="flex:1" data-a="editc">${I('pen','sm')} Edit</button><button class="btn s" style="flex:1" data-a="cnew" data-id="${c.id}">＋ New chat</button></div>`}
@@ -1918,12 +2048,13 @@ function sheetHtml(){const s=V.sheet;if(!s)return'';
   `<button class="optrow" data-a="chats"><span class="ol">Branches &amp; chats</span><span class="ov">${branches}</span><span class="chev">${I('next','sm')}</span></button>`+
   `<button class="optrow" data-a="newchat"><span class="ol">New chat</span><span class="ov">Start fresh</span><span class="chev">${I('next','sm')}</span></button>`+
   `</div><div class="optsec"><h3>Tools</h3><div class="optgrid">${tool('prompt','book','View prompt')}${tool('chfind','search','Find in chat')}${tool('mems','brain','Memories')}${tool('exp','download','Export chat')}</div></div>`+
-  `<div class="optsec"><h3>Character</h3><button class="optrow" data-a="editc">${av(c,'sm')}<span class="ol">Edit character</span><span class="chev">${I('next','sm')}</span></button></div>`+
+  `<div class="optsec"><h3>Character</h3><button class="optrow" data-a="editc">${av(c,'sm')}<span class="ol">Edit character</span><span class="chev">${I('next','sm')}</span></button><button class="optrow" data-a="cexp" data-id="${c.id}"><span class="ol" style="display:flex;align-items:center;gap:8px">${I('download','sm')} Export character</span><span class="chev">${I('next','sm')}</span></button></div>`+
   `<div class="optdanger"><button class="optrow danger" data-a="delchar"><span class="ol">Delete character</span><span class="chev">${I('next','sm')}</span></button></div>`}
  if(s.t==='persona'){const p=s.p;h=`<h2>${p.id?'Edit':'New'} persona</h2><label>Name</label><input id="pn" value="${esc(p.name)}"><label>Description</label><textarea id="pd" rows="5" placeholder="Who are you in the story?">${esc(p.desc)}</textarea>
   <div class="acts"><button class="btn" data-a="savep">Save</button><button class="btn s" data-a="close">Cancel</button>${p.id?'<button class="btn s" data-a="usep">Use</button><button class="btn d" data-a="delp">Delete</button>':''}</div>`}
  if(s.t==='book'){const b=S.books.find(b=>b.id===s.id);h=`<h2>${esc(b.name)}</h2>`+b.entries.map((e,i)=>`<label class="chk"><input type="checkbox" data-e="${i}" ${e.on?'checked':''}><span><b>${esc(e.name||e.keys[0]||'Entry')}</b><small class="note" style="display:block">${e.constant?'Always on':esc(e.keys.join(', '))}</small></span></label>`).join('')+
   `<div class="acts"><button class="btn" data-a="close">Done</button><button class="btn d" data-a="delbook">Delete lorebook</button></div>`}
+ if(s.t==='cexp')h=`<h2>Export character</h2><p class="ps">Save a card you can import into Hearth or another character app.</p><div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="cexpjson">${I('download')} JSON card</button><button class="btn s full" data-a="cexppng">${I('download')} PNG card</button></div><p class="note">JSON keeps the text, attached lorebooks and Hearth images. PNG is a single portable image with the portrait and the same character data inside.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`;
  return`<div class="sheet" data-a="bg"><div><i class="grab"></i>${h}</div></div>`}
 function ctxBar(c,h){const e=ctxEst(c,h);if(!e)return'';
  return`<div class="ctxbar" data-a="prompt" title="See what gets sent"><i style="width:${e.pct}%;${e.pct>85?'background:var(--dg)':''}"></i></div>`}
@@ -2235,6 +2366,9 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t
    const r=await hubCard(fp,site),d=r.j.data||r.j,nt=cleanNote(d.creator_notes);c.about=nt.length>15?nt:(cleanNote(nd.tagline||nd.description)||nt);c.fp=fp;c.site=site;save();toast('About updated');render()}catch(e){toast('Failed: '+e.message)}},
   
   cview:()=>{V.charBack=V.tab;V.cd=id;V.cdt='story';V.gi=0;V.tab='char';render()},cdtab:()=>{V.cdt=id;render()},
+  cexp:()=>{const ch=S.chars.find(x=>x.id===(id||V.cd||V.chat));if(!ch)return;V.cd=ch.id;V.sheet={t:'cexp'};render()},
+  cexpjson:()=>{const ch=S.chars.find(x=>x.id===(V.cd||V.chat));V.sheet=null;render();if(ch)exportChar(ch,'json')},
+  cexppng:()=>{const ch=S.chars.find(x=>x.id===(V.cd||V.chat));V.sheet=null;render();if(ch)exportChar(ch,'png')},
   gnav:()=>{const c=V.tab==='prev'?V.prev?.c:S.chars.find(x=>x.id===V.cd);if(!c)return;const n=[c.first,...(c.alts||[])].filter(Boolean).length;V.gi=Math.max(0,Math.min(n-1,(V.gi||0)+(+t.dataset.d)));render()},
   start:()=>startWith(id,i),cnew:()=>startWith(id,0),
   browse:()=>{if(V.sy)delete V.sy.lbrowse;bState();V.tab='browse';render();if(!V.br.items.length)chubSearch()},

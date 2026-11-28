@@ -16,7 +16,8 @@ icon/theme. Before packaging, it runs `npm test`, a headless-browser smoke test
 that boots the app and checks the release catalog, long-chat windowing, find,
 delete and undo history, reply swipes, message branches and regeneration,
 message times, preview greetings, Discover search filters and tags, the
-compact chat options, the motion setting and lorebook visibility.
+compact chat options, the motion setting, lorebook visibility and character
+card export as JSON and PNG.
 
 ## Signing
 
@@ -39,7 +40,7 @@ update appears as a banner; restart the app to apply it.
 Web changes can be delivered this way. Native changes — the Android back
 button, the app icon, the Termux bridge — need a new APK installed once.
 
-**Profile → Updates** also prints the running build (`v0.1 · build 45`).
+**Profile → Updates** also prints the running build (`v0.1 · build 51`).
 Check that line after an update: if the build number did not change, the
 update was not applied yet.
 
@@ -55,6 +56,17 @@ the stored copy disappears, the next launch downloads it again instead of
 waiting for the six-hour check.
 
 ## What changed
+
+Build 51 adds character export. Open a character and choose the export button,
+or use **Chat options → Character → Export character**, to save a standard V2
+JSON card or a PNG card with the portrait and character data inside. Attached
+lorebooks, alternate greetings and Hearth's extra character images travel with
+the card.
+
+Build 50 adds Chat, Reader and Notebook views inside a conversation. Reader
+keeps your place, offers compact, relaxed and airy line spacing, and Notebook
+gathers memories and branches. Composer shortcuts put Write my line or New
+reply beside the writing tools.
 
 Build 49 makes Discover imports bring linked Chub lorebooks too, and skips
 duplicates by comparing entry text. It also reads older lorebook files that use

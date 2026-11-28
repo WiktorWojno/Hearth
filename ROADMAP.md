@@ -11,6 +11,7 @@
 - Optional independent "Ambient petals" toggle under Appearance → Chat
 
 ## Shipped
+- Build 51 — character export as a portable PNG card or a complete JSON card
 - Build 50 — Chat, Reader and Notebook tabs, adjustable reading spacing, composer shortcuts and explicit reply generation
 - Build 49 — Discover imports now bring linked Chub lorebooks and skip duplicates
 - Build 48 — View Transitions for themes and the character-to-chat morph
