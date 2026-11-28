@@ -118,7 +118,7 @@ async function openChat(id){
  ok('name row shows the chat title',sheet.querySelector('[data-a="retitle"] .ov')?.textContent==='Lanterns');
  ok('pin row shows the pinned state',/Pinned/.test(sheet.querySelector('[data-a="pinchat"]')?.textContent||'')&&sheet.querySelector('[data-a="pinchat"] .switch')?.classList.contains('on'));
  ok('branches row shows the count',sheet.querySelector('[data-a="chats"] .ov')?.textContent==='2');
- ok('tools are a four-button grid',sheet.querySelectorAll('.optgrid .optbtn').length===4);
+ ok('tools grid offers every chat tool',sheet.querySelectorAll('.optgrid .optbtn').length===5&&/Import chat/.test(sheet.querySelector('.optgrid')?.textContent||''));
  ok('edit character is its own row',/Edit character/.test(sheet.querySelector('[data-a="editc"]')?.textContent||''));
  ok('delete character is in a danger zone',!!sheet.querySelector('.optdanger [data-a="delchar"]'));
  ok('lorebook checklist is gone from chat options',!sheet.querySelector('input[data-b]')&&!/Lorebooks for this character/.test(sheet.textContent||''));

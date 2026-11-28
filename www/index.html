@@ -681,8 +681,8 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
   <div class="bootin"><img src="icon-192.png" alt=""><div class="boottag">A warm place for stories</div></div>
 </div>
 <div id="app"></div>
-<input type="file" id="f" accept=".png,.json,image/png,application/json" multiple hidden><input type="file" id="fa" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden>
-<script>var VER=51,PUB='0.1';try{
+<input type="file" id="f" accept=".png,.json,image/png,application/json" multiple hidden><input type="file" id="fa" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden><input type="file" id="fc" accept=".txt,.json,text/plain,application/json" hidden>
+<script>var VER=52,PUB='0.1';try{
  const L=localStorage,o=L.getItem('hearth_ota'),m=o&&o.match(/var VER=(\d+)/),ov=m?+m[1]:0;
  /* A truncated download must never be written over the running app: that is
     how you get a half-rendered screen with pieces missing. */
@@ -774,6 +774,12 @@ const THEMES=[
 /* Release notes under Profile → What's new. Newest first; items are plain
    text and are escaped when the catalog renders them. */
 const CHANGELOG=[
+ {v:52,when:'28 November 2026',title:'Bring conversations home',items:[
+  "Export a chat as a readable text transcript or as a complete Hearth JSON archive.",
+  "Import a transcript or archive from Chat options → Import chat, or Profile → Import & backup.",
+  "Open an import as a new branch or append it to the current chat, with undo.",
+  "Hearth archives keep swipes, branches, memories, the chat title and the persona."
+ ]},
  {v:51,when:'28 November 2026',title:'Take your characters with you',items:[
   "Export any character as a PNG card with the portrait and character data inside.",
   "Export a JSON card with the same text, attached lorebooks and Hearth images.",
@@ -1393,6 +1399,7 @@ async function importFiles(files){const msg=[];
  if(IMPOPT?.direct)return;if(V.pq?.length){if(msg.length)toast(msg.join(' · '));return nextPrev()}
  V.sheet={t:'info',m:msg.join('\n')+(saveErr?'\nStorage is full. Delete something to keep new imports.':'')};render()}
 $('#f').onchange=e=>{importFiles([...e.target.files]);e.target.value=''};
+$('#fc').onchange=async e=>{const f=e.target.files[0],c=C();e.target.value='';if(f)await importChatFile(f,c||null)};
 const pick=()=>$('#f').click();
 $('#fi').onchange=async e=>{const f=e.target.files[0];if(f&&V.ed){const d={banner:[720,320],img:[256,256],bgimg:[540,960],cover:[720,360]}[V.pt]||[256,256];V.ed.o[V.pt]=await img2(f,d[0],d[1]);render()}e.target.value=''};
 $('#fa').onchange=async e=>{const c=C(),f=e.target.files[0];if(c&&f){c.img=await thumb(f);save();render()}e.target.value=''};
@@ -1588,6 +1595,115 @@ function branchChat(id,msgs,title,at){const cur=S.chats[id];if(!cur?.length)retu
  (S.act=S.act||{})[id]=Date.now();
  V.chat=id;V.edit=null;V.sheet=null;V.fq='';V.fcur=0;V.limit=CHATWIN;V.stick=true;
  save();render(true);return true}
+/* ---------- chat archive export and import ---------- */
+const chatMsg=m=>{if(!m||typeof m!=='object')return null;
+ const s=Array.isArray(m.s)?m.s.map(x=>String(x??'')):[];
+ let i=Math.max(0,Math.min(+m.i||0,Math.max(s.length-1,0)));
+ let t=s.length?String(s[i]??''):String(m.t??'');
+ if(!t&&s.length){i=0;t=s[0]}
+ if(!t)return null;
+ const x={r:m.r==='u'?'u':'c',t};
+ if(s.length>1){x.s=s;x.i=i;x.t=String(s[i]??t)}
+ if(m.ts&&Number.isFinite(+m.ts))x.ts=+m.ts;
+ if(m.et&&Number.isFinite(+m.et))x.et=+m.et;
+ if(m.mt)x.mt=String(m.mt);
+ if(Array.isArray(m.fl)&&m.fl.length)x.fl=m.fl.map(String);
+ return x};
+function normalizeChatData(j){if(!j||j.spec!=='hearth_chat')throw Error('This is not a Hearth chat archive');
+ const msgs=(Array.isArray(j.messages)?j.messages:[]).map(chatMsg).filter(Boolean);
+ if(!msgs.length)throw Error('This archive has no messages');
+ const branches=[];
+ for(const x of (Array.isArray(j.branches)?j.branches:[])){
+  const bm=(Array.isArray(x?.msgs)?x.msgs:[]).map(chatMsg).filter(Boolean);
+  if(!bm.length)continue;
+  const b={id:uid(),t:+x.t||Date.now(),title:String(x.title||''),pid:'',persona:String(x.persona||''),msgs:bm};
+  if(x.at!=null&&Number.isFinite(+x.at))b.at=+x.at;
+  branches.push(b);
+ }
+ return {format:'json',name:String(j.character?.name||'Imported chat'),persona:String(j.persona?.name||''),title:String(j.title||'').trim(),msgs,branches,memories:(Array.isArray(j.memories)?j.memories:[]).map(x=>String(x)).filter(Boolean),act:+j.act||0};
+}
+function chatPersona(cid){return S.personas.find(p=>p.id===(S.cp?.[cid]||S.persona))||{name:'You'}}
+function normalizeChatText(text,c){
+ const blocks=String(text||'').replace(/\r\n?/g,'\n').split(/\n{2,}/);
+ const uname=String(chatPersona(c?.id).name||'You').toLowerCase(),cname=String(c?.name||'').toLowerCase();
+ const users=new Set([uname,'you','user','me','human','player']);
+ const chars=new Set([cname,'character','assistant','ai','bot']);
+ const msgs=[];
+ for(const raw of blocks){
+  const b=raw.trim();if(!b)continue;
+  const m=/^([^:\n]{1,80}):[ \t]*([\s\S]*)$/.exec(b);
+  if(m){
+   const body=m[2].trim();if(!body)continue;
+   const name=m[1].trim().toLowerCase();
+   const r=users.has(name)?'u':chars.has(name)?'c':(msgs.length&&msgs[msgs.length-1].r==='u'?'c':'u');
+   msgs.push({r,t:body});
+  }else if(msgs.length)msgs[msgs.length-1].t+='\n\n'+b;
+  else msgs.push({r:'c',t:b});
+ }
+ if(!msgs.length)throw Error('No messages found in this transcript');
+ return {format:'text',name:c.name,persona:'',title:'',msgs,branches:[],memories:[],act:0};
+}
+async function importChatFile(file,c){
+ try{
+  const text=await file.text(),isJson=/\.json$/i.test(file.name)||/^\s*\{/.test(text);
+  let d=isJson?normalizeChatData(JSON.parse(text)):null;
+  if(!c){
+   const wanted=isJson?d.name:file.name.replace(/\.(txt|json)$/i,'').replace(/\s+chat$/i,'');
+   c=S.chars.find(x=>x.name.toLowerCase()===String(wanted||'').toLowerCase());
+  }
+  if(!c)throw Error('Open the matching character first, then use Chat options → Import chat');
+  if(!d)d=normalizeChatText(text,c);
+  d.file=file.name;
+  V.cimp={d,cid:c.id};
+  V.sheet={t:'cimp'};render();
+ }catch(e){toast('Import failed: '+e.message)}
+}
+function chatArchive(c){
+ const persona=chatPersona(c.id);
+ return {spec:'hearth_chat',version:1,build:VER,exported:new Date().toISOString(),
+  character:{name:c.name},persona:{name:persona.name||'You'},title:S.title?.[c.id]||'',
+  messages:clone(S.chats?.[c.id]||[]),
+  branches:(S.old[c.id]||[]).map(x=>({title:x.title||'',t:+x.t||0,at:x.at,pid:x.pid||'',persona:S.personas.find(p=>p.id===x.pid)?.name||'',msgs:clone(x.msgs||[])})),
+  memories:clone(S.memo?.[c.id]||[]),act:S.act?.[c.id]||0};
+}
+const chatTranscript=c=>(S.chats?.[c.id]||[]).map(m=>(m.r==='u'?chatPersona(c.id).name:c.name)+': '+m.t).join('\n\n');
+async function exportChat(c,format){
+ const n=safeFile(c.name+' chat',format==='json'?'json':'txt');
+ try{
+  if(format==='json')await dl(n,JSON.stringify(chatArchive(c),null,2),'application/json');
+  else await dl(n,chatTranscript(c),'text/plain');
+ }catch(e){toast('Couldn’t export the chat: '+e.message)}
+}
+function applyChatImport(c,mode){
+ const p=V.cimp;if(!p||p.cid!==c.id)return;
+ const d=p.d,snap={chat:clone(S.chats[c.id]||[]),old:clone(S.old[c.id]||[]),title:S.title?.[c.id],cp:S.cp?.[c.id],act:S.act?.[c.id],memo:clone(S.memo?.[c.id]||[])};
+ const imported=clone(d.msgs),branches=clone(d.branches||[]);
+ for(const b of branches){const bp=S.personas.find(x=>x.name.toLowerCase()===String(b.persona||'').toLowerCase());if(bp)b.pid=bp.id}
+ const persona=S.personas.find(x=>x.name.toLowerCase()===String(d.persona||'').toLowerCase());
+ if(mode==='append'){
+  S.chats[c.id]=(S.chats[c.id]||[]).concat(imported);
+  if(branches.length)(S.old[c.id]=S.old[c.id]||[]).unshift(...branches);
+  if(d.memories?.length)(S.memo[c.id]=S.memo[c.id]||[]).push(...clone(d.memories));
+  if(d.title&&!S.title?.[c.id])S.title[c.id]=d.title;
+ }else{
+  if((S.chats[c.id]||[]).some(m=>m.r==='u')||S.title?.[c.id])archiveChat(c.id);
+  S.chats[c.id]=imported;
+  if(branches.length)(S.old[c.id]=S.old[c.id]||[]).unshift(...branches);
+  S.memo[c.id]=clone(d.memories||[]);
+  if(d.title)S.title[c.id]=d.title;else delete S.title?.[c.id];
+  (S.act=S.act||{})[c.id]=d.act||Date.now();
+ }
+ if(persona)(S.cp=S.cp||{})[c.id]=persona.id;
+ V.cimp=null;V.sheet=null;V.chatView='chat';V.edit=null;V.fq='';V.fcur=0;V.readAnchor=null;V.limit=CHATWIN;V.stick=true;
+ save();openChat(c.id);
+ undoable('Chat imported',()=>{
+  S.chats[c.id]=snap.chat;S.old[c.id]=snap.old;S.memo[c.id]=snap.memo;
+  if(snap.title!=null)S.title[c.id]=snap.title;else delete S.title?.[c.id];
+  if(snap.cp!=null)(S.cp=S.cp||{})[c.id]=snap.cp;else delete S.cp?.[c.id];
+  if(snap.act!=null)(S.act=S.act||{})[c.id]=snap.act;else delete S.act?.[c.id];
+  save();openChat(c.id);
+ });
+}
 function charHtml(){const c=S.chars.find(x=>x.id===V.cd);if(!c){V.tab='home';return listHtml()}return charView(c,null)}
 function charView(c,pv){
  const cur=S.chats[c.id]||[],olds=S.old[c.id]||[],has=cur.some(m=>m.r==='u'),chats=olds.length+(has?1:0),msgs=olds.reduce((a,o)=>a+o.msgs.length,0)+cur.length,
@@ -1996,7 +2112,8 @@ function pickHtml(){const s=V.pick;if(!s)return'';const many=s.rows.length>7;
 function sheetHtml(){const s=V.sheet;if(!s)return'';
  /* Chat-bound sheets must not render once the chat is gone (for example when
     the hardware back button fires while one is still open). */
- if(!V.chat&&['edit','set','mems','rename','chats','find','prompt'].includes(s.t))return'';
+ if(!V.chat&&['edit','set','mems','rename','chats','find','prompt','chexp'].includes(s.t))return'';
+ if(s.t==='cimp'&&!V.cimp)return'';
  let h='';
  if(s.t==='writingtools')h=`<div class="opt-head"><h2>Writing tools</h2><button class="ib" data-a="close" aria-label="Close">${I('close')}</button></div><button class="writing-action" data-a="mine">${I('pen')}Write my line${I('next','sm')}</button><button class="writing-action" data-a="regen">${I('retry')}Generate another reply${I('next','sm')}</button>`;
  if(s.t==='info')h=`<p style="white-space:pre-wrap;margin:0 0 4px">${esc(s.m)}</p><div class="acts"><button class="btn" data-a="close">OK</button></div>`;
@@ -2047,13 +2164,19 @@ function sheetHtml(){const s=V.sheet;if(!s)return'';
   `<button class="optrow" data-a="pinchat"><span class="ol">Pin</span><span class="ov">${pinned?'Pinned':'Off'}</span><span class="switch ${pinned?'on':''}" aria-hidden="true"><i></i></span></button>`+
   `<button class="optrow" data-a="chats"><span class="ol">Branches &amp; chats</span><span class="ov">${branches}</span><span class="chev">${I('next','sm')}</span></button>`+
   `<button class="optrow" data-a="newchat"><span class="ol">New chat</span><span class="ov">Start fresh</span><span class="chev">${I('next','sm')}</span></button>`+
-  `</div><div class="optsec"><h3>Tools</h3><div class="optgrid">${tool('prompt','book','View prompt')}${tool('chfind','search','Find in chat')}${tool('mems','brain','Memories')}${tool('exp','download','Export chat')}</div></div>`+
+  `</div><div class="optsec"><h3>Tools</h3><div class="optgrid">${tool('prompt','book','View prompt')}${tool('chfind','search','Find in chat')}${tool('mems','brain','Memories')}${tool('exp','download','Export chat')}${tool('impchat','inbox','Import chat')}</div></div>`+
   `<div class="optsec"><h3>Character</h3><button class="optrow" data-a="editc">${av(c,'sm')}<span class="ol">Edit character</span><span class="chev">${I('next','sm')}</span></button><button class="optrow" data-a="cexp" data-id="${c.id}"><span class="ol" style="display:flex;align-items:center;gap:8px">${I('download','sm')} Export character</span><span class="chev">${I('next','sm')}</span></button></div>`+
   `<div class="optdanger"><button class="optrow danger" data-a="delchar"><span class="ol">Delete character</span><span class="chev">${I('next','sm')}</span></button></div>`}
  if(s.t==='persona'){const p=s.p;h=`<h2>${p.id?'Edit':'New'} persona</h2><label>Name</label><input id="pn" value="${esc(p.name)}"><label>Description</label><textarea id="pd" rows="5" placeholder="Who are you in the story?">${esc(p.desc)}</textarea>
   <div class="acts"><button class="btn" data-a="savep">Save</button><button class="btn s" data-a="close">Cancel</button>${p.id?'<button class="btn s" data-a="usep">Use</button><button class="btn d" data-a="delp">Delete</button>':''}</div>`}
  if(s.t==='book'){const b=S.books.find(b=>b.id===s.id);h=`<h2>${esc(b.name)}</h2>`+b.entries.map((e,i)=>`<label class="chk"><input type="checkbox" data-e="${i}" ${e.on?'checked':''}><span><b>${esc(e.name||e.keys[0]||'Entry')}</b><small class="note" style="display:block">${e.constant?'Always on':esc(e.keys.join(', '))}</small></span></label>`).join('')+
   `<div class="acts"><button class="btn" data-a="close">Done</button><button class="btn d" data-a="delbook">Delete lorebook</button></div>`}
+ if(s.t==='chexp')h=`<h2>Export chat</h2><p class="ps">Choose a readable transcript or a complete Hearth archive.</p><div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="chexptxt">${I('download')} Text transcript</button><button class="btn s full" data-a="chexpjson">${I('download')} JSON archive</button></div><p class="note">The text file is easy to read and share. The JSON archive keeps swipes, branches, memories and chat settings.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`;
+ if(s.t==='cimp'&&V.cimp){const p=V.cimp,c=S.chars.find(x=>x.id===p.cid),d=p.d,br=(d.branches||[]).length;
+  if(!c)return'';
+  h=`<h2>Import chat</h2><p class="ps">${esc(d.file||'Chat file')} · ${d.msgs.length} message${d.msgs.length===1?'':'s'}${br?` · ${br} branch${br===1?'':'es'}`:''} → ${esc(c.name)}</p>`+
+  `<p class="note">${d.format==='json'?'This Hearth archive restores swipes, branches, memories and chat settings.':'This transcript restores the messages. Blank lines separate messages, and speaker names are matched to you and '+esc(c.name)+'.'}</p>`+
+  `<div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="cimpnew">Add as new branch</button><button class="btn s full" data-a="cimpappend">Append to this chat</button></div><p class="note">A new branch keeps the current conversation under Branches &amp; chats. Append adds the imported messages after the current chat.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`}
  if(s.t==='cexp')h=`<h2>Export character</h2><p class="ps">Save a card you can import into Hearth or another character app.</p><div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="cexpjson">${I('download')} JSON card</button><button class="btn s full" data-a="cexppng">${I('download')} PNG card</button></div><p class="note">JSON keeps the text, attached lorebooks and Hearth images. PNG is a single portable image with the portrait and the same character data inside.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`;
  return`<div class="sheet" data-a="bg"><div><i class="grab"></i>${h}</div></div>`}
 function ctxBar(c,h){const e=ctxEst(c,h);if(!e)return'';
@@ -2151,7 +2274,7 @@ function pageHtml(T){const F=V.form,backTo=/^ap/.test(T)&&T!=='appr'?'appr':'set
   const rel=CHANGELOG.map(e=>`<section class="rel${e.v===VER?' cur':''}" aria-labelledby="rel${e.v}"><div class="relh"><span class="relv" aria-hidden="true">${e.v}</span><div style="flex:1;min-width:0"><h2 id="rel${e.v}">Build ${e.v} · ${esc(e.title)}</h2><small>${esc(e.when)}${e.v===VER?' · this build':''}</small></div>${e.v===VER?'<span class="badge ok">Latest</span>':''}</div><ul class="rell">${e.items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></section>`).join('');
   return hd+title('What’s new','Release notes for Hearth 0.1, newest first.')+rel+`<p class="ps" style="text-align:center;margin-top:18px">Hearth v${PUB} · build ${VER}</p></main>`}
  if(T==='import'){const ic=(t,d,a,l)=>`<div class="card2 pad"><div class="rowh" style="align-items:flex-start;gap:14px"><div><b>${t}</b><p class="ps" style="margin:6px 0 0;font-size:15px">${d}</p></div><button class="btn s" data-a="${a}" style="flex:none">${l}</button></div></div>`;
-  return hd+title('Import','Bring characters and lorebooks from other apps.')+ic('Back up this account','Save everything to one file. API keys are never included.','bak','Save backup')+ic('Restore a backup','Load a file saved with Save backup. Your keys stay as they are.','rest','Choose file')+`<div class="card2 pad"><div class="rowh" style="align-items:flex-start;gap:14px"><div><b>Storage protection</b><p class="ps" style="margin:6px 0 0;font-size:15px">${persistState===true?'Android has marked this app’s storage as persistent, so it is less likely to be cleared when space runs low.':persistState===false?'Android did not grant persistent storage. Save a backup from time to time.':'Ask Android to keep this app’s data instead of clearing it when space runs low.'}</p></div><button class="btn s" data-a="persist" style="flex:none">${persistState===true?'Protected':'Protect'}</button></div></div>`+ic('Termux backup server','Optional: Hearth can start server.py in Termux automatically before a backup. This needs Termux, Python, and the RUN_COMMAND permission.','termux','Start now')+`<label class="chk" style="padding:0 4px 14px"><input type="checkbox" id="g_termux" ${S.cfg.termux!==false?'checked':''}>Start the Termux server automatically when backing up</label>`+ic('SillyTavern characters','Character cards: JSON or PNG (V2, V3). Embedded lorebooks are imported too.','imp','Choose file')+ic('SillyTavern lorebooks','World Info JSON files.','imp','Choose file')+ic('LLAI export','Your LLAI account export (.json): characters, personas, lorebooks and all chats.','imp','Choose file')+ic('Discover characters','Browse public characters and import them in one tap.','browse','Open')+'</main>'}
+  return hd+title('Import','Bring characters, lorebooks and chats from other apps.')+ic('Back up this account','Save everything to one file. API keys are never included.','bak','Save backup')+ic('Restore a backup','Load a file saved with Save backup. Your keys stay as they are.','rest','Choose file')+`<div class="card2 pad"><div class="rowh" style="align-items:flex-start;gap:14px"><div><b>Storage protection</b><p class="ps" style="margin:6px 0 0;font-size:15px">${persistState===true?'Android has marked this app’s storage as persistent, so it is less likely to be cleared when space runs low.':persistState===false?'Android did not grant persistent storage. Save a backup from time to time.':'Ask Android to keep this app’s data instead of clearing it when space runs low.'}</p></div><button class="btn s" data-a="persist" style="flex:none">${persistState===true?'Protected':'Protect'}</button></div></div>`+ic('Termux backup server','Optional: Hearth can start server.py in Termux automatically before a backup. This needs Termux, Python, and the RUN_COMMAND permission.','termux','Start now')+`<label class="chk" style="padding:0 4px 14px"><input type="checkbox" id="g_termux" ${S.cfg.termux!==false?'checked':''}>Start the Termux server automatically when backing up</label>`+ic('SillyTavern characters','Character cards: JSON or PNG (V2, V3). Embedded lorebooks are imported too.','imp','Choose file')+ic('SillyTavern lorebooks','World Info JSON files.','imp','Choose file')+ic('LLAI export','Your LLAI account export (.json): characters, personas, lorebooks and all chats.','imp','Choose file')+ic('Hearth chat archive','Restore a chat exported from Hearth (.json), or a text transcript (.txt). The matching character is found by name.','impchat','Choose file')+ic('Discover characters','Browse public characters and import them in one tap.','browse','Open')+'</main>'}
  if(T==='memory'){const mc=S.cfg.mem,stp=(k,t,d)=>`<h2 class="h2">${t}</h2><div class="card2 pad"><div class="rowh"><p class="ps" style="margin:0;font-size:15px;flex:1">${d}</p><div class="step"><button data-a="st" data-k="${k}" data-d="-1">−</button><b>${mc[k]}</b><button data-a="st" data-k="${k}" data-d="1">+</button></div></div></div>`;
   return hd+title('Memory','Older messages are summarized into memories so long chats stay coherent.')+`<h2 class="h2">Embedding model</h2><p class="ps" style="margin-top:-4px">Retrieves RAG paragraphs and keyword-less lorebook entries by meaning. Mark a model as an embedding model in Providers. Empty uses keyword matching.</p>`+selBox('emb_m','',[['','None (keyword matching)'],...S.models.filter(m=>m.emb).map(m=>[m.id,m.name||m.mid])],S.cfg.emb||'','Embedding model')+`<h2 class="h2">Long-term memory</h2>`+selBox('mem_on','',[['Off','Off'],['On','On']],mc.on?'On':'Off','Long-term memory')+`<h2 class="h2">Summary model</h2><p class="ps" style="margin-top:-4px">Empty means each chat’s own reply model.</p>`+selBox('mem_m','',[['','Chat’s own reply model'],...S.models.map(m=>[m.id,m.name||m.mid])],mc.model||'','Summary model')+stp('every','Messages per memory run','New memories are written after this many older messages pile up.')+stp('per','Messages summarized per run','How many of the oldest waiting messages each run summarizes.')+stp('keep','Memories kept per chat','Older memories are dropped past this. Zero keeps everything.')+'</main>'}
  if(T==='accounts'){const rows=ACCOUNTS.map(a=>`<div class="card2 pad" style="margin-bottom:12px"><div class="rowh"><div style="display:flex;align-items:center;gap:12px;min-width:0"><div class="av">${esc(first(a.name))}</div><div style="min-width:0"><b>${esc(a.name)}</b>${a.id===ACCT_ID?'<small style="display:block;color:var(--mut)">Active</small>':''}</div></div><span style="display:flex;gap:4px;align-items:center;flex:none">${a.id!==ACCT_ID?`<button class="btn s" data-a="acctswitch" data-id="${a.id}">Switch</button>`:''}<button class="ib" data-a="acctren" data-id="${a.id}">Rename</button>${ACCOUNTS.length>1?`<button class="ib" data-a="acctdel" data-id="${a.id}" style="color:var(--dg)">Delete</button>`:''}</span></div></div>`).join('');
@@ -2262,7 +2385,7 @@ function notebookBody(c){
  const row=(action,icon,label)=>`<button data-a="${action}">${I(icon)}${label}${I('next','sm')}</button>`;
  return `<h2 class="notebook-title">Story notebook</h2><div class="notebook-summary">${tile('mems','brain',memories.length,'Memories')}${tile('chats','book',branches,'Branches &amp; chats')}</div>
  <section class="notebook-notes"><h3>Memory notes</h3>${memories.length?memories.slice(-3).map(note=>`<p>${esc(note.t)}</p>`).join(''):'<p class="note">Save a detail you want the character to remember.</p>'}</section>
- <div class="notebook-actions">${row('mems','pen',memories.length?'Edit memories':'Add a memory')}${row('chfind','search','Find in conversation')}${row('exp','download','Export chat')}</div>`;
+ <div class="notebook-actions">${row('mems','pen',memories.length?'Edit memories':'Add a memory')}${row('chfind','search','Find in conversation')}${row('exp','download','Export chat')}${row('impchat','inbox','Import chat')}</div>`;
 }
 function switchChatView(next,focusTab=true){
  if(V.busy||!V.chat||!chatViews.some(view=>view.id===next))return;
@@ -2331,14 +2454,14 @@ function renderRaw(scroll){const a=$('#app');if(V.loading||V.locked||V.picker){a
   const pq=$('#pq');if(pq)pq.oninput=()=>{const q=pq.value.toLowerCase().trim();s2.querySelectorAll('.prow').forEach(e=>e.style.display=!q||(e.dataset.q||'').includes(q)?'':'none')}}}
  ambSync();syncHist();bootFinish()}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,id=t.dataset.id,i=+t.dataset.i;
- if(a==='bg'&&e.target!==t)return;if(a==='bg'&&V.sheet?.t==='rphrase')return;if(a==='bg'||a==='close'){const wasFind=V.sheet?.t==='find';V.sheet=null;V.prev=null;V.pq=null;V.llai=null;if(wasFind){V.fq='';V.fcur=0}return render()}
+ if(a==='bg'&&e.target!==t)return;if(a==='bg'&&V.sheet?.t==='rphrase')return;if(a==='bg'||a==='close'){const wasFind=V.sheet?.t==='find';V.sheet=null;V.prev=null;V.pq=null;V.llai=null;V.cimp=null;if(wasFind){V.fq='';V.fcur=0}return render()}
  if(a==='pickbg'&&e.target!==t)return;if(a==='pickbg'||a==='pickx'){V.pick=null;return render()}
  if(V.busy&&!['stop','back','jump'].includes(a)&&!['info'].includes(V.sheet?.t))return;
  const c=V.chat&&C();
  ({imp:pick,
   sel:()=>{const el=document.getElementById(id);if(!el)return;V.pick={id,title:t.dataset.title||'Choose',cur:el.value,rows:pickRows(id)};render()},
   pickv:()=>{const p=V.pick;if(!p?.rows)return;const r=p.rows[i],el=document.getElementById(p.id);V.pick=null;if(el&&r){el.value=r.v;el.dispatchEvent(new Event('change',{bubbles:true}))}render()},
-  tab:()=>{V.tab=id;V.form=null;V.ed=null;if(id==='news'&&S.seen!==VER){S.seen=VER;save()}render()},open:()=>openChat(id),back:()=>{V.ctl?.abort();V.chat=null;V.edit=null;V.sheet=null;V.fq='';V.fcur=0;V.limit=0;render()},
+  tab:()=>{V.tab=id;V.form=null;V.ed=null;if(id==='news'&&S.seen!==VER){S.seen=VER;save()}render()},open:()=>openChat(id),back:()=>{V.ctl?.abort();V.chat=null;V.edit=null;V.sheet=null;V.cimp=null;V.fq='';V.fcur=0;V.limit=0;render()},
   earlier:()=>{const mn=$('main'),h=mn?.scrollHeight||0,top=mn?.scrollTop||0;V.limit=(V.limit||CHATWIN)+CHATWIN;render();const n=$('main');if(n){n.scrollTop=n.scrollHeight-h+top;V.stick=false}},
   jump:()=>{const mn=$('main');if(!mn)return;V.stick=true;const still=(S.look?.motion||'full')==='off'||matchMedia?.('(prefers-reduced-motion: reduce)').matches;if(mn.scrollTo)mn.scrollTo({top:mn.scrollHeight,behavior:still?'auto':'smooth'});else mn.scrollTop=mn.scrollHeight;$('#jump')?.classList.remove('show')},
   chatview:()=>switchChatView(id),
@@ -2497,7 +2620,12 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t
   fontpick:()=>{if(!document.getElementById('fontlic')?.checked)return toast('Tick the licence box first');document.getElementById('fontfile')?.click()},
   fontclear:()=>{S.look.customFont=null;S.look.font='inter';S.look.fontStack=LOOK0.fontStack;idbRaw('hearth_font',null,true).catch(()=>{});lookSave();render()},
   savec:()=>{for(const k of['name','desc','pers','scen','first','ex','sys'])c[k]=$('#c_'+k).value;save();V.sheet=null;render()},
-  exp:()=>dl(c.name+' chat.txt',S.chats[c.id].map(m=>(m.r==='u'?P().name:c.name)+': '+m.t).join('\n\n')),
+  exp:()=>{if(!c)return;V.sheet={t:'chexp'};render()},
+  chexptxt:()=>{const x=c;V.sheet=null;render();if(x)exportChat(x,'text')},
+  chexpjson:()=>{const x=c;V.sheet=null;render();if(x)exportChat(x,'json')},
+  impchat:()=>$('#fc').click(),
+  cimpnew:()=>{const p=V.cimp,ch=p&&S.chars.find(x=>x.id===p.cid);if(ch)applyChatImport(ch,'new')},
+  cimpappend:()=>{const p=V.cimp,ch=p&&S.chars.find(x=>x.id===p.cid);if(ch)applyChatImport(ch,'append')},
   bak:backupNow,rest:pick,
   termux:async()=>{toast('Starting the Termux backup server…');const ok=await startBackupServer(true);toast(ok?'Backup server is running on 127.0.0.1:8765':'Could not start it. In Termux run: bash native/termux-setup.sh')},
   updnow:()=>checkUpdate(true),

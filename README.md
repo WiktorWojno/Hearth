@@ -16,8 +16,8 @@ icon/theme. Before packaging, it runs `npm test`, a headless-browser smoke test
 that boots the app and checks the release catalog, long-chat windowing, find,
 delete and undo history, reply swipes, message branches and regeneration,
 message times, preview greetings, Discover search filters and tags, the
-compact chat options, the motion setting, lorebook visibility and character
-card export as JSON and PNG.
+compact chat options, the motion setting, lorebook visibility, character
+card export as JSON and PNG, and chat archive export and import.
 
 ## Signing
 
@@ -40,7 +40,7 @@ update appears as a banner; restart the app to apply it.
 Web changes can be delivered this way. Native changes — the Android back
 button, the app icon, the Termux bridge — need a new APK installed once.
 
-**Profile → Updates** also prints the running build (`v0.1 · build 51`).
+**Profile → Updates** also prints the running build (`v0.1 · build 52`).
 Check that line after an update: if the build number did not change, the
 update was not applied yet.
 
@@ -56,6 +56,13 @@ the stored copy disappears, the next launch downloads it again instead of
 waiting for the six-hour check.
 
 ## What changed
+
+Build 52 adds chat export and import. **Chat options → Tools → Export chat**
+offers a readable `.txt` transcript or a complete Hearth `.json` archive. The
+archive keeps swipes, branches, memories, the chat title and the persona.
+**Import chat** accepts either format and can add the result as a new branch or
+append it to the current conversation; a new branch is reversible with Undo.
+Chat archives can also be picked from **Profile → Import & backup**.
 
 Build 51 adds character export. Open a character and choose the export button,
 or use **Chat options → Character → Export character**, to save a standard V2
