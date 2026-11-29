@@ -675,6 +675,7 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 #v[data-view=reader] #jump{bottom:calc(14px + env(safe-area-inset-bottom,0px))}
 @media(max-width:370px){.comp,#cb{gap:3px}.comp{padding-inline:6px}.comp .ib{padding-inline:5px}.comp textarea{padding-inline:10px}.conversation-tabs{padding-inline:4px}}
 
+#sync-content .btn{margin:5px 6px 5px 0}#sync-content textarea{margin-bottom:8px;overflow-wrap:anywhere}
 </style></head><body>
 <div id="boot" aria-hidden="true">
   <i class="petal"></i><i class="petal"></i><i class="petal"></i><i class="petal"></i><i class="petal"></i><i class="petal"></i><i class="petal"></i><i class="petal"></i><i class="petal"></i><i class="petal"></i>
@@ -682,7 +683,7 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 </div>
 <div id="app"></div>
 <input type="file" id="f" accept=".png,.json,image/png,application/json" multiple hidden><input type="file" id="fa" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden><input type="file" id="fc" accept=".txt,.json,text/plain,application/json" hidden>
-<script>var VER=52,PUB='0.1';try{
+<script>var VER=53,PUB='0.1';try{
  const L=localStorage,o=L.getItem('hearth_ota'),m=o&&o.match(/var VER=(\d+)/),ov=m?+m[1]:0;
  /* A truncated download must never be written over the running app: that is
     how you get a half-rendered screen with pieces missing. */
@@ -753,7 +754,7 @@ const idbRaw=async(key,val,del)=>{const d=await idb();return new Promise((res,re
 const kS=id=>id==='default'?'S':'S_'+id,fresh=()=>({chars:[],books:[],personas:[],chats:{},links:{},persona:null});
 const idbGet=()=>idbRaw(kS(ACCT_ID)),idbSet=v=>idbRaw(kS(ACCT_ID),v),saveAccountsTo=a=>idbRaw('accounts',a),saveAccounts=()=>saveAccountsTo(ACCOUNTS);
 let idbOK=false,tm;
-const save=()=>{S.ts=Date.now();if(!idbOK){try{localStorage.setItem('hearth',JSON.stringify(S));saveErr=false;clearSaveWarn()}catch(e){saveErr=true;saveWarn()}return}clearTimeout(tm);tm=setTimeout(()=>idbSet(S).then(()=>{saveErr=false;clearSaveWarn()}).catch(()=>{saveErr=true;saveWarn()}),250)};
+const save=()=>{S.ts=Date.now();if(!idbOK){try{localStorage.setItem('hearth',JSON.stringify(S));saveErr=false;clearSaveWarn()}catch(e){saveErr=true;saveWarn()}return}clearTimeout(tm);tm=setTimeout(()=>idbSet(S).then(()=>{saveErr=false;clearSaveWarn();window.HearthSync?.saved()}).catch(()=>{saveErr=true;saveWarn()}),250)};
 let V={loading:true,stick:true,tab:'home',chat:null,sheet:null,busy:false,edit:null,ctl:null,updReady:0,updChecking:false,fq:'',fcur:0,limit:0,vt:false};
 const BOOT_AT=Date.now();let BOOT_DONE=false,BOOT_TIMER=0;
 /* The picker renders before any account is loaded, so remember the last
@@ -774,6 +775,12 @@ const THEMES=[
 /* Release notes under Profile → What's new. Newest first; items are plain
    text and are escaped when the catalog renders them. */
 const CHANGELOG=[
+ {v:53,when:'29 November 2026',title:'Bring your account home',items:[
+  'Run Hearth Desktop on Windows or Linux.',
+  'Pair a phone in Profile → Device sync to share an account on your home network.',
+  'Saved phone changes can upload when Android grants background time on Wi-Fi.',
+  'If both devices changed the account, choose a copy and keep a recovery export.'
+ ]},
  {v:52,when:'28 November 2026',title:'Bring conversations home',items:[
   "Export a chat as a readable text transcript or as a complete Hearth JSON archive.",
   "Import a transcript or archive from Chat options → Import chat, or Profile → Import & backup.",
@@ -2217,7 +2224,7 @@ function edHtml(){const{k,o,isNew}=V.ed,N={c:'Character',p:'Persona',l:'Lorebook
  return h+`<div class="foot"><button class="lnk big" data-a="edback">Cancel</button><button class="btn wide" data-a="edsave">${isNew?'Create':'Save'} ${N}</button></div>${isNew?'':'<button class="btn d" style="width:100%;margin-top:12px" data-a="eddel">Delete</button>'}<div style="height:40px"></div></main>`}
 function bookHtml(){const b=S.books.find(x=>x.id===V.bk);if(!b){V.tab=S.look?.loreTab!==false?'lore':'home';return listHtml()}
  return `<header><button class="ib big" data-a="home" aria-label="Home">${I('home')}</button><button class="ib big" data-a="${S.look?.loreTab!==false?'tab':'home'}" data-id="lore" aria-label="Back">${I('back')}</button><span style="flex:1"></span><button class="ib big" data-a="api" aria-label="Settings">${I('gear')}</button></header><main>${b.cover?`<img class="cov" src="${b.cover}" alt="">`:''}<h1 class="pt" style="margin-top:16px">${esc(b.name)}</h1><p class="ps" style="margin-bottom:12px">${esc(b.desc||'')}</p><div class="tags">${(b.tags||[]).map(t=>`<span class="chip">#${esc(t)}</span>`).join('')}</div><div class="acts" style="margin:18px 0"><button class="btn" style="flex:1" data-a="newentry">+ New Entry</button><button class="btn s" style="flex:1" data-a="editbook">${I('pen','sm')} Edit</button></div><h2 class="h2">Entries <span class="ps">${b.entries.length}</span></h2>`+b.entries.map((e,i)=>`<div class="card2 pad" data-a="editentry" data-i="${i}" style="${e.on?'':'opacity:.5'}"><div class="rowh"><div style="min-width:0"><b>${esc(e.name||e.keys[0]||'Entry')}</b><div class="ps" style="margin:4px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.constant?'Always on':esc(e.keys.slice(0,3).join(', ')+(e.keys.length>3?' +'+(e.keys.length-3):''))}</div></div><span style="white-space:nowrap"><button class="ib" data-a="emv" data-i="${i}" data-d="-1">${I('up','sm')}</button><button class="ib" data-a="emv" data-i="${i}" data-d="1">${I('dn','sm')}</button><span class="chev">›</span></span></div></div>`).join('')+'<div style="height:40px"></div></main>'}
-const PG2=['providers','import','memory','appr','apTheme','apText','apAv','apChat','apHome','apNew','instr','lim','upd','sec','accounts','news'];
+const PG2=['providers','import','memory','appr','apTheme','apText','apAv','apChat','apHome','apNew','instr','lim','upd','sec','accounts','sync','news'];
 const WL='apple anchor arrow atlas autumn badge bamboo basket beach berry bridge brook cabin candle canyon castle cedar cherry circle cliff cloud clover coast comet coral cotton crane crystal dawn delta desert diamond dragon dream eagle ember falcon feather field flame forest fossil garden garnet glacier grove harbor hazel heron honey island ivory jade jungle kettle lagoon lantern lemon lily lotus lunar maple marble meadow mirror moss mountain nectar ocean olive onyx orchid otter oyster panda pearl pebble pepper pine planet plum prairie quartz quill rabbit raven reef river robin saffron sage sand shadow silver sketch spruce stone storm summer sunset swan thistle thunder tiger timber topaz tulip valley velvet violet walnut willow winter wolf zephyr acorn alder amber aspen aurora basil beacon birch blossom boulder breeze cactus canoe cascade cinder citrus compass copper cove cricket cypress dune dusk echo elm fern fjord flint fog frost galaxy ginger granite gust harvest haven horizon hollow iris juniper kayak lark lavender ledge lichen lilac lynx magnet mango mesa mint mist monsoon nebula nutmeg oak oasis opal orbit pasture petal pier pollen poppy quail rapids ridge ripple rose rowan rune salmon sequoia shore skylark slate sparrow spring sterling stream sundial tundra turtle twilight vine vista wander warbler wheat whisper wren yarrow yew zenith almond bronze cobalt dahlia ebony fable glen hickory indigo jasmine laurel linen magnolia marigold mulberry nimbus orchard paddle peony pewter quince reed sable sienna tamarind teal thyme umber vanilla wisp wisteria zinnia ash bay bluff brisk cairn clay dell drift ferry gale gorge heath inlet knoll loam'.split(' '),normPh=t=>String(t||'').toLowerCase().trim().split(/\s+/).join(' ');
 async function verifyAuth(lk,inp){if(!lk?.hash)return true;inp=String(inp||'');if(await hsh(inp,lk.salt)===lk.hash)return true;if(lk.rhash){const n=normPh(inp);if(n.split(' ').length>=12&&await hsh(n,lk.rsalt)===lk.rhash)return true}return false}
 async function mkPhrase(){const a=crypto.getRandomValues(new Uint8Array(12)),ph=[...a].map(x=>WL[x]).join(' '),salt=uid()+uid();S.lock.rsalt=salt;S.lock.rhash=await hsh(ph,salt);save();V.rphrase=ph;V.sheet={t:'rphrase'}}
@@ -2241,7 +2248,7 @@ function lockHtml(){const pn=S.persona?P().name:'',ini=esc(first((ACCOUNTS.find(
  if(V.picker)return`<div class="lock">${br}<h2>Who’s opening?</h2><div class="pick">${ACCOUNTS.map(a=>`<button class="pk" data-a="pickacct" data-id="${a.id}"><span class="av lg">${esc(first(a.name))}</span><b>${esc(a.name)}</b>${a.locked?'<small>🔒 Password</small>':''}</button>`).join('')}</div></div>`;
  if(V.forgot){const rc=!!S.lock?.rhash;return`<div class="lock">${br}<h2>Forgot password?</h2>${rc?`<p class="ps" style="text-align:center">Enter your 12-word recovery phrase and choose a new password.</p><textarea id="rp" rows="3" placeholder="word1 word2 word3 …" autocomplete="off" autocapitalize="none" style="width:100%"></textarea><div class="pw"><input id="np" type="password" placeholder="New password" autocomplete="off"><button class="eye" data-a="eye" data-t="np">👁</button></div><div class="pw"><input id="nc" type="password" placeholder="Confirm new password" autocomplete="off"><button class="eye" data-a="eye" data-t="nc">👁</button></div><button class="btn wide" data-a="recover" style="width:100%">Reset password</button>`:`<p class="ps" style="text-align:center">This account has no recovery phrase, so its password can’t be reset.</p>`}<details style="width:100%;margin-top:6px"><summary style="text-align:center;color:var(--mut)">Erase this account instead</summary><p class="ps" style="text-align:center;margin-top:10px">Deletes every chat, character, lorebook and key in this account on this device.</p><input id="er" placeholder="Type ERASE to confirm" autocomplete="off"><button class="btn wide danger" data-a="erase" style="width:100%;margin-top:10px">Erase everything</button></details><button class="lnk" data-a="unforgot">Back</button></div>`}
  return`<div class="lock">${br}<h2>Who’s opening?</h2><div class="av xl">${ini}</div>${ACCOUNTS.length>1?'<button class="ib big" data-a="backpick" aria-label="Choose a different account" style="position:absolute;top:calc(env(safe-area-inset-top,0px) + 10px);left:10px">'+I('left')+'</button>':''}<b style="font-size:20px">${esc(ACCOUNTS.find(a=>a.id===ACCT_ID)?.name||pn||'Hearth')}</b><label style="align-self:flex-start;margin:6px 0 0">Password</label><div class="pw"><input id="lk" type="password" autocomplete="off"><button class="eye" data-a="eye" data-t="lk">👁</button></div><button class="btn wide" data-a="unlock" style="width:100%">Unlock</button><button class="lnk" data-a="forgot">Forgot password?</button>${ACCOUNTS.length>1?'<button class="lnk" data-a="backpick" style="color:var(--ac)">'+I('left','sm')+' Choose a different account</button>':''}</div>`}
-const PG={prov:'providers',imp:'import',mem:'memory',appr:'appr',instr:'instr',lim:'lim',upd:'upd',sec:'sec',acct:'accounts',news:'news'};
+const PG={sync:'sync',prov:'providers',imp:'import',mem:'memory',appr:'appr',instr:'instr',lim:'lim',upd:'upd',sec:'sec',acct:'accounts',news:'news'};
 const mask=k=>k?(k.length>9?k.slice(0,4)+'…'+k.slice(-4):'••••'):'no key';
 const pill=(a,l)=>`<button class="pill" data-a="${a}">+ ${l}</button>`;
 /* ---------- custom picker ---------- */
@@ -2270,6 +2277,7 @@ const SUB={appr:'Themes, text, avatars, chat layout and home layout.',apTheme:'B
 function pageHtml(T){const F=V.form,backTo=/^ap/.test(T)&&T!=='appr'?'appr':'settings',hd=`<header><button class="ib big" data-a="home" aria-label="Home">${I('home')}</button><button class="ib big" data-a="tab" data-id="${backTo}" aria-label="Back">${I('back')}</button></header><main>`,
  title=(t,d)=>`<h1 class="pt">${t}</h1><p class="ps">${d}</p>`;
  if(SUB[T]){const f=cfgForm(T);return hd+title(f[0],SUB[T])+f[1]+'</main>'}
+ if(T==='sync')return hd+title('Device sync','Pair this account with your PC on the same local network.')+'<section class="card2 pad" id="sync-content">'+(window.HearthSync?.screen()||'Install the desktop app or the latest Android APK to enable sync.')+'</section></main>';
  if(T==='news'){
   const rel=CHANGELOG.map(e=>`<section class="rel${e.v===VER?' cur':''}" aria-labelledby="rel${e.v}"><div class="relh"><span class="relv" aria-hidden="true">${e.v}</span><div style="flex:1;min-width:0"><h2 id="rel${e.v}">Build ${e.v} · ${esc(e.title)}</h2><small>${esc(e.when)}${e.v===VER?' · this build':''}</small></div>${e.v===VER?'<span class="badge ok">Latest</span>':''}</div><ul class="rell">${e.items.map(x=>`<li>${esc(x)}</li>`).join('')}</ul></section>`).join('');
   return hd+title('What’s new','Release notes for Hearth 0.1, newest first.')+rel+`<p class="ps" style="text-align:center;margin-top:18px">Hearth v${PUB} · build ${VER}</p></main>`}
@@ -2316,7 +2324,7 @@ function listHtml(){const T=V.tab,hr=new Date().getHours(),gr=hr<12?'Good mornin
  <h2 class="h3">Models</h2><div class="card2">${row('prov',I('key'),'Providers',S.models.length+' model'+(S.models.length!==1?'s':''))}</div>
  <h2 class="h3">Chat</h2><div class="card2">${row('instr',I('book'),'Instructions',g.sys?'Custom':'Default')}${row('mem',I('brain'),'Memory',g.mem.on?'On':'Off')}${row('lim',I('clock'),'Limits',g.hist+' history · '+g.max+' tokens')}</div>
  <h2 class="h3">App</h2><div class="card2">${row('appr',I('palette'),'Appearance',(activeTheme().name)+' · '+(S.look.chatfs||18)+'px')}${row('news',I('spark'),'What’s new','Build '+VER+(S.seen===VER?' · release notes':' · new notes'))}${row('sec',I('lock'),'Security',S.lock?.hash?'Password on':'Off')}${row('upd',I('refresh'),'Updates','v'+PUB+' · build '+VER+(V.updReady?' · update ready':''))}</div>
- <h2 class="h3">Data</h2><div class="card2">${row('imp',I('inbox'),'Import &amp; backup','Cards, lorebooks, backups')}</div>
+ <h2 class="h3">Data</h2><div class="card2">${row('sync',I('refresh'),'Device sync','Pair a phone and PC')}${row('imp',I('inbox'),'Import &amp; backup','Cards, lorebooks, backups')}</div>
  <p class="ps" style="text-align:center;font-size:13px;margin-top:6px">Hearth v${PUB} · build ${VER}</p></main>`}
  if(tab==='chars'){const rc=[...S.chars].sort((a,b)=>(S.act?.[b.id]||0)-(S.act?.[a.id]||0));
   return topbar('Characters',sbtn+`<button class="ib" data-a="imp">Import</button>`)+`<main class="stagger">${rc.length>4?'<input id="q" class="srch" placeholder="Search characters" autocomplete="off">':''}<div class="grid">${nc('newc','New character')}${nc('browse','Discover',I('search'))}${rc.map(x=>card('c',x)).join('')}</div></main>`}
@@ -2461,7 +2469,7 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t
  ({imp:pick,
   sel:()=>{const el=document.getElementById(id);if(!el)return;V.pick={id,title:t.dataset.title||'Choose',cur:el.value,rows:pickRows(id)};render()},
   pickv:()=>{const p=V.pick;if(!p?.rows)return;const r=p.rows[i],el=document.getElementById(p.id);V.pick=null;if(el&&r){el.value=r.v;el.dispatchEvent(new Event('change',{bubbles:true}))}render()},
-  tab:()=>{V.tab=id;V.form=null;V.ed=null;if(id==='news'&&S.seen!==VER){S.seen=VER;save()}render()},open:()=>openChat(id),back:()=>{V.ctl?.abort();V.chat=null;V.edit=null;V.sheet=null;V.cimp=null;V.fq='';V.fcur=0;V.limit=0;render()},
+  tab:()=>{V.tab=id;if(id==='sync')window.HearthSync?.schedule(0);V.form=null;V.ed=null;if(id==='news'&&S.seen!==VER){S.seen=VER;save()}render()},open:()=>openChat(id),back:()=>{V.ctl?.abort();V.chat=null;V.edit=null;V.sheet=null;V.cimp=null;V.fq='';V.fcur=0;V.limit=0;render()},
   earlier:()=>{const mn=$('main'),h=mn?.scrollHeight||0,top=mn?.scrollTop||0;V.limit=(V.limit||CHATWIN)+CHATWIN;render();const n=$('main');if(n){n.scrollTop=n.scrollHeight-h+top;V.stick=false}},
   jump:()=>{const mn=$('main');if(!mn)return;V.stick=true;const still=(S.look?.motion||'full')==='off'||matchMedia?.('(prefers-reduced-motion: reduce)').matches;if(mn.scrollTo)mn.scrollTo({top:mn.scrollHeight,behavior:still?'auto':'smooth'});else mn.scrollTop=mn.scrollHeight;$('#jump')?.classList.remove('show')},
   chatview:()=>switchChatView(id),
@@ -2742,7 +2750,7 @@ function goBack(){if(V.loading)return false;if(V.picker)return false;
  if(t==='editor'){const b=V.ed?.back||{tab:'home'};V.ed=null;V.tab=b.tab;b.chat?openChat(b.chat):render();return true}
  if(t==='prev'){if(V.pq?.length){V.pq.shift();nextPrev();return true}V.prev=null;V.pq=null;V.tab=V.prevBack||'home';render();return true}
  if(/^ap/.test(t)&&t!=='appr'){V.tmpTheme=null;V.tab='appr';render();return true}
- V.form=null;V.tab=t==='char'?(V.charBack||'home'):t==='book'?'lore':['providers','import','memory','appr','instr','lim','upd','sec','accounts'].includes(t)?'settings':'home';render();return true}
+ V.form=null;V.tab=t==='char'?(V.charBack||'home'):t==='book'?'lore':['providers','import','memory','appr','instr','lim','upd','sec','accounts','sync'].includes(t)?'settings':'home';render();return true}
 (()=>{const A=window.Capacitor?.Plugins?.App;if(!A?.addListener)return;A.addListener('backButton',()=>{if(goBack())return;exitHearth()})})();
 addEventListener('popstate',()=>{if(pop){pop=false;return}hd=Math.max(0,hd-1);if(V.sheet)V.sheet=null;else if(V.chat){V.ctl?.abort();V.chat=null;V.edit=null}else if(V.tab==='prev'){V.prev=null;V.pq=null;V.tab=V.prevBack||'home'}else if(V.tab!=='home')V.tab='home';render()});
 /* A broken image is drawn by the browser as a small square; hide it instead
@@ -2756,4 +2764,4 @@ setInterval(()=>{if(!V.busy)return;if(Date.now()-(V.lastTok||Date.now())<180000)
 document.addEventListener('click',e=>{if(e.target.closest('#boot'))bootFinish(true)},true);
 setTimeout(()=>bootFinish(true),3800);
 render();
-</script></body></html>
+</script><script src="lan-sync.js"></script></body></html>

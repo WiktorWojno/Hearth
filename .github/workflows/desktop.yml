@@ -1,0 +1,29 @@
+name: Build Hearth Desktop
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+jobs:
+  desktop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+      - run: go test desktop.go desktop_test.go
+      - name: Package desktop apps
+        env:
+          CGO_ENABLED: "0"
+          GOARCH: amd64
+        run: |
+          GOOS=windows go build -trimpath -ldflags="-s -w" -o Hearth-Windows-x64.exe desktop.go
+          GOOS=linux go build -trimpath -ldflags="-s -w" -o hearth desktop.go
+          tar -czf Hearth-Linux-x64.tar.gz hearth
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hearth-desktop
+          path: |
+            Hearth-Windows-x64.exe
+            Hearth-Linux-x64.tar.gz

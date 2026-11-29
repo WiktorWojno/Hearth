@@ -59,6 +59,7 @@ public class MainActivity extends BridgeActivity {{
     @Override
     public void onCreate(Bundle savedInstanceState) {{
         registerPlugin(BackupServerPlugin.class);
+        registerPlugin(LanSyncPlugin.class);
         super.onCreate(savedInstanceState);
     }}
 }}
@@ -68,9 +69,17 @@ public class MainActivity extends BridgeActivity {{
 plugin = read(ROOT / "native" / "BackupServerPlugin.java")
 plugin = re.sub(r"^package\s+[\w.]+;", f"package {APP_ID};", plugin, count=1, flags=re.M)
 write(PKG_DIR / "BackupServerPlugin.java", plugin)
+for source in ("LanSyncPlugin.java", "LanSyncJob.java"):
+    write(PKG_DIR / source, read(ROOT / "native" / source).replace("package com.hearth.chat;", f"package {APP_ID};", 1))
 
 # 3. Manifest: Termux permission, package visibility, loopback HTTP.
 manifest = read(MANIFEST)
+if "android.permission.RECEIVE_BOOT_COMPLETED" not in manifest:
+    manifest = manifest.replace("</manifest>", '<uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />\n</manifest>')
+if "android.permission.ACCESS_NETWORK_STATE" not in manifest:
+    manifest = manifest.replace("</manifest>", '<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />\n</manifest>')
+if ".LanSyncJob" not in manifest:
+    manifest = manifest.replace("</application>", '<service android:name=".LanSyncJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />\n</application>')
 if "usesCleartextTraffic" not in manifest:
     # server.py listens on http://127.0.0.1:8765. Android 9+ blocks cleartext
     # unless the app opts in, and the WebView fetch would fail silently.

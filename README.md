@@ -4,7 +4,64 @@ A warm, private place for characters, stories and long conversations.
 Hearth is a single-page Capacitor app: your chats, lorebooks, personas and API
 keys stay on your device.
 
+## Desktop and local device sync
+
+Hearth Desktop runs on 64-bit Windows and Linux. The executable serves the
+app from the PC and opens it in your browser. Use the same browser profile to
+reopen your account. The desktop app can run offline.
+
+1. On Windows, open `Hearth-Windows-x64.exe`. On Linux, extract
+   `Hearth-Linux-x64.tar.gz` and run `./hearth` from the extracted folder.
+2. On the PC, go to **Profile → Device sync → Start with the other device**.
+   Copy the private, single-use pairing link. It expires after ten minutes.
+3. Open the account you want to transfer in the build 53 or newer Android
+   APK. In **Profile → Device sync**, paste the link and select **Pair this
+   account**. The phone sends the first copy. To start with an existing PC
+   account instead, select **Start with this PC** on the host.
+4. Leave the desktop executable running and the PC awake. When the phone
+   returns to the same local network, Hearth checks for changes on resume and
+   about every 30 seconds while open. Android can also send queued edits in
+   the background on an unmetered connection. Android controls the timing.
+   Opening Hearth on the phone triggers a check immediately. The desktop
+   window can be closed after pairing if the host executable keeps running.
+   Reopen the account in the same browser to see changes received by the host.
+
+Two desktop computers can use the same pairing flow. Each pairing connects one
+host account to one peer. A fresh link can replace the previous peer. Allow
+inbound TCP port 8768 on the PC's private network if prompted. The desktop UI
+uses loopback port 8767. Both devices must be able to reach each other on the
+LAN. Guest network isolation, a sleeping PC or a VPN can prevent that. If
+the PC has several adapters, launch it with `-lan-ip 192.168.1.20`, using
+the PC's actual private IPv4 address. A DHCP reservation can keep that address
+stable. After an address change, restart the host and pair again.
+
+**What travels.** A snapshot carries the account name, characters, chats and
+branches, personas, lorebooks, memories, appearance and shared writing options.
+Provider connections, API keys, account locks, update settings, installed font
+files and embedding caches stay local. Configure a model on each device.
+Each snapshot can hold up to 64 MiB. Pairing pins the PC's TLS certificate.
+The desktop stores up to two recent shared revisions in its user configuration
+directory. Android stages pending uploads in its app-private storage.
+
+**Offline editing.** If just one device changes the account, syncing happens
+automatically. Incoming changes wait while you are in a chat or editing.
+Return to Chats or Device sync to receive them. If both devices made changes,
+Device sync shows a choice. Hearth preserves the unselected snapshot under
+**Export last recovery copy**. Restore that JSON through **Import & backup**,
+preferably into a separate account if you want to compare both. Sync uses
+whole-account revisions, including deletions. The recovery export is the
+most recent copy and can be replaced by a later incoming update.
+
+**Build from source.** Run `go build -o hearth desktop.go` or
+`go build -o Hearth.exe desktop.go` from the repository root with Go 1.22+
+installed. The Go standard library and embedded web assets are sufficient.
+Run `go test desktop.go desktop_test.go` for the sync protocol checks. The
+**Build Hearth Desktop** GitHub Actions workflow packages both desktop builds.
+
 ## Build the APK
+
+The Android app needs a build 53 or newer APK for device sync. Install it over
+your existing Hearth APK so the Android account stays on the device.
 
 1. Open the repo's **Actions** tab and run **Build APK** (or just push to
    `main`).
@@ -20,6 +77,7 @@ compact chat options, the motion setting, lorebook visibility, character
 card export as JSON and PNG, and chat archive export and import.
 
 ## Signing
+
 
 CI used to generate a fresh debug key on every run, so each new APK had a
 different signature and refused to install over the previous one — which wiped
@@ -56,6 +114,8 @@ the stored copy disappears, the next launch downloads it again instead of
 waiting for the six-hour check.
 
 ## What changed
+
+Build 53 adds the Windows and Linux desktop apps and paired account sync on a local network.
 
 Build 52 adds chat export and import. **Chat options → Tools → Export chat**
 offers a readable `.txt` transcript or a complete Hearth `.json` archive. The
