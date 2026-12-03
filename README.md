@@ -74,7 +74,8 @@ that boots the app and checks the release catalog, long-chat windowing, find,
 delete and undo history, reply swipes, message branches and regeneration,
 message times, preview greetings, Discover search filters and tags, the
 compact chat options, the motion setting, lorebook visibility, character
-card export as JSON and PNG, and chat archive export and import.
+card export as JSON and PNG, chat archive export and import, and separate
+continued reply bubbles.
 
 ## Signing
 
@@ -98,7 +99,7 @@ update appears as a banner; restart the app to apply it.
 Web changes can be delivered this way. Native changes — the Android back
 button, the app icon, the Termux bridge — need a new APK installed once.
 
-**Profile → Updates** also prints the running build (`v0.1 · build 52`).
+**Profile → Updates** also prints the running build (`v0.1 · build 54`).
 Check that line after an update: if the build number did not change, the
 update was not applied yet.
 
@@ -114,6 +115,12 @@ the stored copy disappears, the next launch downloads it again instead of
 waiting for the six-hour check.
 
 ## What changed
+
+Build 54 makes **Continue** start a new reply bubble instead of extending the
+previous one. The continued bubble has its own **New reply**, **Continue** and
+**Delete** actions, and auto-continue also keeps each part separate. The old
+reply stays intact, so a continuation can be replaced or removed without
+touching the text before it.
 
 Build 53 adds the Windows and Linux desktop apps and paired account sync on a local network.
 
