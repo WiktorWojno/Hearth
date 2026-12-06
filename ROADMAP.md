@@ -11,6 +11,7 @@
 - Optional independent "Ambient petals" toggle under Appearance → Chat
 
 ## Shipped
+- Build 55 — selective imports with previews for character cards, LLAI exports, backups and chat archives
 - Build 54 — Continue starts a separate reply bubble with its own reply controls
 - Build 53 — Windows and Linux desktop apps and paired local-network sync
 - Build 52 — chat export and import as a text transcript or a complete JSON archive

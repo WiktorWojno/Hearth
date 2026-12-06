@@ -683,7 +683,7 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 </div>
 <div id="app"></div>
 <input type="file" id="f" accept=".png,.json,image/png,application/json" multiple hidden><input type="file" id="fa" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden><input type="file" id="fc" accept=".txt,.json,text/plain,application/json" hidden>
-<script>var VER=54,PUB='0.1';try{
+<script>var VER=55,PUB='0.1';try{
  const L=localStorage,o=L.getItem('hearth_ota'),m=o&&o.match(/var VER=(\d+)/),ov=m?+m[1]:0;
  /* A truncated download must never be written over the running app: that is
     how you get a half-rendered screen with pieces missing. */
@@ -775,6 +775,12 @@ const THEMES=[
 /* Release notes under Profile → What's new. Newest first; items are plain
    text and are escaped when the catalog renders them. */
 const CHANGELOG=[
+ {v:55,when:'6 December 2026',title:'Import only what you need',items:[
+  'Character cards, LLAI exports, chat archives and backups now open a preview with toggles before anything is applied.',
+  'Choose the portrait, opening messages or lorebooks from a character card, and keep the rest of your library unchanged.',
+  'Restore a backup section by section: characters, lorebooks, chats, memories, personas, providers, appearance or settings.',
+  'Chat archives can bring messages alone, or include their branches, memories, title and persona.'
+ ]},
  {v:54,when:'3 December 2026',title:'Continuations that stand apart',items:[
   'Continuing a reply now opens a new reply bubble instead of extending the old one.',
   'Each continued bubble has its own New reply, Continue and Delete actions.',
@@ -1390,25 +1396,49 @@ function normBook(j,name){const raw=j.entries||[],list=(Array.isArray(raw)?raw:O
  return{id:uid(),name:j.name||name||'Lorebook',desc:j.description||'',tags:j.tags||[],cover:'',entries:list.map(e=>({
   name:e.comment||e.name||'',keys:[].concat(e.keys||e.key||[]).filter(Boolean),content:e.content||e.entry||'',
   constant:!!e.constant,sticky:e.sticky||0,delay:e.delay||0,cooldown:e.cooldown||0,on:e.enabled!==false&&!e.disable})).filter(e=>e.content)}}
-function addChar(j,img,fname,about){const d=j.data||j;if(!d.name)throw Error('No character data found');
- const h=d.extensions?.hearth||{};
+function addChar(j,img,fname,about,opt={}){const d=j.data||j;if(!d.name)throw Error('No character data found');
+ const h=d.extensions?.hearth||{},useImg=opt.img!==false,useFirst=opt.first!==false,useLore=opt.lore!==false;
  const c={id:uid(),name:d.name,desc:d.description||'',pers:d.personality||'',scen:d.scenario||'',
-  first:d.first_mes||'',alts:d.alternate_greetings||[],creator:d.creator||'',about:cleanNote(about||d.creator_notes),tags:d.tags||[],created:Date.now(),updated:Date.now(),src:'Imported',ex:d.mes_example||'',sys:d.system_prompt||'',rag:h.rag||'',img:img||h.img||'',banner:h.banner||'',bgimg:h.bgimg||'',bg:h.bg||'',fp:h.fp||'',site:h.site||''};
+  first:useFirst?(d.first_mes||''):'',alts:useFirst?(d.alternate_greetings||[]):[],creator:d.creator||'',about:cleanNote(about||d.creator_notes),tags:d.tags||[],created:Date.now(),updated:Date.now(),src:'Imported',ex:d.mes_example||'',sys:d.system_prompt||'',rag:h.rag||'',img:useImg?(img||h.img||''):'',banner:useImg?(h.banner||''):'',bgimg:useImg?(h.bgimg||''):'',bg:h.bg||'',fp:h.fp||'',site:h.site||''};
  S.chars.push(c);
  const cb=d.character_book||j.character_book;
- if(bookCount(cb)){const b=normBook(cb,d.name+' lore');S.books.push(b);S.links[c.id]=[b.id]}
+ if(useLore&&bookCount(cb)){const b=normBook(cb,d.name+' lore');S.books.push(b);S.links[c.id]=[b.id]}
  return c.name}
-async function importFiles(files){const msg=[];
+/* Restore only the sections the reader chose. Provider keys and the update
+   token already on this device are never replaced by an empty backup copy. */
+function applyBackup(j,sel={}){
+ const keys=Object.fromEntries((S.provs||[]).map(p=>[p.id,p.key])),gh=S.cfg?.gh||'',cfgKey=S.cfg?.key||'';
+ const lock=S.lock,emb=S.emb,next=clone(S),put=k=>{if(j[k]!==undefined)next[k]=clone(j[k])};
+ if(sel.chars)put('chars');
+ if(sel.books)put('books');
+ if(sel.chars||sel.books){
+  if(sel.chars&&sel.books)put('links');
+  const chIds=new Set((next.chars||[]).map(c=>c.id)),bkIds=new Set((next.books||[]).map(b=>b.id)),L={};
+  for(const[k,v]of Object.entries(S.links||{}))if(chIds.has(k)){const f=(v||[]).filter(id=>bkIds.has(id));if(f.length)L[k]=f}
+  next.links=L;
+ }
+ if(sel.chats){put('chats');put('old');put('title');put('cp');put('act');put('pin')}
+ if(sel.memo)put('memo');
+ if(sel.pers){put('personas');put('persona')}
+ if(sel.provs){put('provs');put('models');if(j.cfg?.am!==undefined)next.cfg=Object.assign({},next.cfg,{am:j.cfg.am})}
+ if(sel.look){put('look');put('themes')}
+ if(sel.cfg){next.cfg=Object.assign({},CFG0,clone(j.cfg||{}));next.cfg.gh=gh;next.cfg.key=cfgKey}
+ S=next;S.lock=lock;if(emb!==undefined)S.emb=emb;
+ S.provs=(S.provs||[]).map(p=>({...p,key:keys[p.id]||p.key||''}));
+ fix(true);save();render();
+}
+async function importFiles(files){const msg=[];V.bak=null;
  for(const f of files){try{
   if(/png$/i.test(f.name)||f.type==='image/png'){const t=pngText(await f.arrayBuffer()),k=t.ccv3||t.chara;
    if(!k)throw Error('no character data in this PNG');stage(b64json(k),await thumb(f),msg)}
   else{const j=JSON.parse(await f.text());if(j.characters&&j.personas&&j.chats&&j.user){V.llai={d:j};continue}
-  if(j.chars&&j.books){const ok=Object.fromEntries((S.provs||[]).map(p=>[p.id,p.key])),gh=S.cfg.gh;S=Object.assign(S,j);fix();S.cfg.gh=gh;S.provs.forEach(p=>{if(!p.key)p.key=ok[p.id]||''});msg.push('Restored backup');continue}
+  if(j.chars&&j.books){V.bak={d:j};V.pq=null;break}
    if(j.entries||j.character_book===undefined&&j.data?.entries){const b=normBook(j,f.name.replace(/\.json$/i,''));S.books.push(b);msg.push('Added lorebook '+b.name)}
    else stage(j,'',msg)}
  }catch(e){msg.push(f.name+': '+e.message)}}
  save();V.tab=S.books.length&&!S.chars.length?'lore':V.tab;render();
  if(V.llai){V.sheet={t:'llai'};render();return}
+ if(V.bak){V.sheet={t:'bakprev'};render();return}
  if(IMPOPT?.direct)return;if(V.pq?.length){if(msg.length)toast(msg.join(' · '));return nextPrev()}
  V.sheet={t:'info',m:msg.join('\n')+(saveErr?'\nStorage is full. Delete something to keep new imports.':'')};render()}
 $('#f').onchange=e=>{importFiles([...e.target.files]);e.target.value=''};
@@ -1473,7 +1503,7 @@ function rag(t,h){if(!t)return'';const w=x=>x.toLowerCase().match(/[a-z0-9']{4,}
  return t.split(/\n\s*\n/).map(p=>[p,w(p).filter(x=>q.has(x)).length]).filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>x[0].trim()).join('\n\n')}
 let IMPOPT=null,LASTC=null;
 function stage(j,img,msg){const d=j.data||j;if(!d.name)throw Error('No character data found');
- if(IMPOPT?.direct){addChar(j,img,'',IMPOPT.about);LASTC=S.chars[S.chars.length-1].id;msg.push('Added '+d.name)}else(V.pq=V.pq||[]).push({j,img})}
+ if(IMPOPT?.direct){addChar(j,img,'',IMPOPT.about,IMPOPT.sel);LASTC=S.chars[S.chars.length-1].id;msg.push('Added '+d.name)}else(V.pq=V.pq||[]).push({j,img})}
 function goDetail(id){V.sheet=null;V.prev=null;V.pq=null;V.cd=id;V.cdt='story';V.gi=0;V.tab='char';render()}
 function cleanNote(t){return(t||'').replace(/\r/g,'').replace(/\n{3,}/g,'\n\n').trim().slice(0,30000)}
 const pngJson=b=>{if(!(b[0]===137&&b[1]===80))throw Error('not a PNG');const t=pngText(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength)),k=t.ccv3||t.chara;if(!k)throw Error('PNG has no card data');return b64json(k)};
@@ -1510,7 +1540,7 @@ async function attachHubBooks(cid,node,fp){
  return n;
 }
 function prevFrom(p){const d=p.j.data||p.j,n=p.node||{},nt=cleanNote(d.creator_notes),fp=p.fp,
- c={name:d.name,desc:d.description||'',pers:d.personality||'',scen:d.scenario||'',ex:d.mes_example||'',first:d.first_mes||'',alts:d.alternate_greetings||[],tags:d.tags||n.topics||[],creator:d.creator||(fp?fp.split('/')[0]:''),about:nt.length>15?nt:cleanNote(n.tagline||n.description)||nt,img:p.img,created:n.createdAt?Date.parse(n.createdAt):0,updated:n.lastActivityAt?Date.parse(n.lastActivityAt):0,src:'Imported'};
+ c={name:d.name,desc:d.description||'',pers:d.personality||'',scen:d.scenario||'',ex:d.mes_example||'',first:d.first_mes||'',alts:d.alternate_greetings||[],tags:d.tags||n.topics||[],creator:d.creator||(fp?fp.split('/')[0]:''),about:nt.length>15?nt:cleanNote(n.tagline||n.description)||nt,img:p.img||d.extensions?.hearth?.img||'',created:n.createdAt?Date.parse(n.createdAt):0,updated:n.lastActivityAt?Date.parse(n.lastActivityAt):0,src:'Imported'};
  return{...p,c,lore:bookCount(d.character_book||p.j.character_book),linked:(n.related_lorebooks||[]).filter(x=>+x>0).length,stars:n.starCount||0,dl:n.downloadCount||0}}
 function openPrev(p){V.prevBack=V.tab==='prev'?V.prevBack:V.tab;V.prev=p;V.gi=0;V.cdt='story';V.sheet=null;V.tab='prev';render()}
 function closePrev(){V.prev=null;V.pq=null;V.tab=V.prevBack||'home';render()}
@@ -1574,23 +1604,23 @@ async function urlImport(u){u=(u||'').trim();if(!u)return toast('Paste a link fi
  
  try{toast('Downloading…');let b=await nfetch(u,{},true);if(!(b[0]===137&&b[1]===80)&&b[0]!==123)b=(await firstCard(await scrape(u))).bytes;
   const png=b[0]===137&&b[1]===80;await importFiles([new File([b],png?'card.png':'card.json',{type:png?'image/png':'application/json'})])}catch(e){toast('Import failed: '+e.message)}}
-function importLLAI(d,o){const R={c:0,p:0,l:0,ch:0,m:0},dt=t=>t?Date.parse(t)||Date.now():Date.now();S.llaiDone=S.llaiDone||{};const pm={};
- (d.personas||[]).forEach(x=>{let p=S.personas.find(q=>q.llai===x.id);if(!p){p={id:uid(),llai:x.id,img:'',banner:''};S.personas.push(p);R.p++}Object.assign(p,{name:x.name||'Persona',desc:x.description||'',lore:x.lore||'',rag:x.extra_lore_definition||''});pm[x.id]=p.id});
- (d.lorebooks||[]).forEach(x=>{let b=S.books.find(q=>q.llai===x.id);if(!b){b={id:uid(),llai:x.id,cover:''};S.books.push(b);R.l++}Object.assign(b,{name:x.name||'Lorebook',desc:x.description||'',tags:x.tags||[],entries:(x.entries||[]).slice().sort((a,c)=>(a.position||0)-(c.position||0)).map(e=>({name:e.title||'',keys:e.keywords||[],content:e.content||'',constant:false,sticky:0,delay:0,cooldown:0,on:e.enabled!==false}))})});
+function importLLAI(d,o={}){const R={c:0,p:0,l:0,ch:0,m:0},dt=t=>t?Date.parse(t)||Date.now():Date.now();S.llaiDone=S.llaiDone||{};const pm={};
+ if(o.pers!==false)(d.personas||[]).forEach(x=>{let p=S.personas.find(q=>q.llai===x.id);if(!p){p={id:uid(),llai:x.id,img:'',banner:''};S.personas.push(p);R.p++}Object.assign(p,{name:x.name||'Persona',desc:x.description||'',lore:x.lore||'',rag:x.extra_lore_definition||''});pm[x.id]=p.id});
+ if(o.books!==false)(d.lorebooks||[]).forEach(x=>{let b=S.books.find(q=>q.llai===x.id);if(!b){b={id:uid(),llai:x.id,cover:''};S.books.push(b);R.l++}Object.assign(b,{name:x.name||'Lorebook',desc:x.description||'',tags:x.tags||[],entries:(x.entries||[]).slice().sort((a,c)=>(a.position||0)-(c.position||0)).map(e=>({name:e.title||'',keys:e.keywords||[],content:e.content||'',constant:false,sticky:0,delay:0,cooldown:0,on:e.enabled!==false}))})});
  const cm={};
- (d.characters||[]).forEach(x=>{let c=S.chars.find(q=>q.llai===x.id);if(!c){c={id:uid(),llai:x.id,img:'',banner:''};S.chars.push(c);R.c++}const g=(x.greetings||[]).filter(Boolean);
+ if(o.chars!==false)(d.characters||[]).forEach(x=>{let c=S.chars.find(q=>q.llai===x.id);if(!c){c={id:uid(),llai:x.id,img:'',banner:''};S.chars.push(c);R.c++}const g=(x.greetings||[]).filter(Boolean);
   Object.assign(c,{name:x.name||'Character',about:cleanNote(x.description),desc:x.core_definition||'',pers:'',scen:'',ex:'',sys:'',rag:x.lore_definition||'',first:g[0]||'',alts:g.slice(1),tags:x.tags||[],creator:'',created:dt(x.created_at),updated:dt(x.updated_at),src:'Imported from LLAI'});cm[x.id]=c.id});
  S.chars.forEach(c=>{if(c.llai&&!cm[c.llai])cm[c.llai]=c.id});
- const bf=ch=>{const cid=cm[ch.character_id],pid=pm[ch.persona_id];if(!cid||!pid||!ch.messages.length)return;const lm=ch.messages[ch.messages.length-1],ts=lm.texts&&lm.texts.length?lm.texts:[''],lt=ts[Math.min(lm.swipe_index||0,ts.length-1)]||'',same=ms=>ms&&ms.length===ch.messages.length&&ms[ms.length-1].t===lt;
-  if(same(S.chats[cid])){S.cp=S.cp||{};if(!S.cp[cid])S.cp[cid]=pid;return}const it=(S.old[cid]||[]).find(x=>same(x.msgs));if(it&&!it.pid)it.pid=pid};
+ const bf=ch=>{const cid=cm[ch.character_id],pid=pm[ch.persona_id];if(!cid||!ch.messages.length)return;const lm=ch.messages[ch.messages.length-1],ts=lm.texts&&lm.texts.length?lm.texts:[''],lt=ts[Math.min(lm.swipe_index||0,ts.length-1)]||'',same=ms=>ms&&ms.length===ch.messages.length&&ms[ms.length-1].t===lt;
+  if(same(S.chats[cid])){if(pid){S.cp=S.cp||{};if(!S.cp[cid])S.cp[cid]=pid}return}const it=(S.old[cid]||[]).find(x=>same(x.msgs));if(it&&!it.pid&&pid)it.pid=pid};
  const by={},pc={};
- for(const ch of d.chats||[]){if(S.llaiDone[ch.id]){bf(ch);continue}if(!(ch.messages||[]).length)continue;let id=cm[ch.character_id];
+ if(o.chats!==false)for(const ch of d.chats||[]){if(S.llaiDone[ch.id]){bf(ch);continue}if(!(ch.messages||[]).length)continue;let id=cm[ch.character_id];
   if(!id){if(!o.stub)continue;let c=S.chars.find(q=>q.llai===ch.character_id);if(!c){c={id:uid(),llai:ch.character_id,name:(ch.title||'').replace(/^Chat with\s+/i,'')||'Unknown',about:'',desc:'',pers:'',scen:'',ex:'',sys:'',rag:'',first:'',alts:[],tags:[],img:'',banner:'',created:dt(ch.created_at),updated:dt(ch.updated_at),src:'Placeholder from LLAI chats'};S.chars.push(c);R.c++}id=cm[ch.character_id]=c.id}
   (by[id]=by[id]||[]).push(ch);if(ch.persona_id)pc[ch.persona_id]=(pc[ch.persona_id]||0)+1}
  for(const id in by){const L=by[id].sort((a,b)=>dt(b.updated_at)-dt(a.updated_at)).map(ch=>{S.llaiDone[ch.id]=1;R.ch++;R.m+=ch.messages.length;
    return{id:uid(),t:dt(ch.updated_at),title:ch.title||'',pid:pm[ch.persona_id],msgs:ch.messages.map(m=>{const s=(m.texts&&m.texts.length)?m.texts:[''],i=Math.min(m.swipe_index||0,s.length-1),x={r:m.sender==='user'?'u':'c',t:s[i]||''};if(s.length>1){x.s=s;x.i=i}return x})}});
   const cur=S.chats[id];S.old[id]=S.old[id]||[];if(!cur?.some(m=>m.r==='u')){S.chats[id]=L[0].msgs;if(L[0].pid)(S.cp=S.cp||{})[id]=L[0].pid;L.slice(1).forEach(x=>S.old[id].push(x))}else L.forEach(x=>S.old[id].push(x))}
- if(!S.persona){const top=Object.entries(pc).sort((a,b)=>b[1]-a[1])[0];if(top&&pm[top[0]])S.persona=pm[top[0]]}
+ if(o.pers!==false&&!S.persona){const top=Object.entries(pc).sort((a,b)=>b[1]-a[1])[0];if(top&&pm[top[0]])S.persona=pm[top[0]]}
  if(o.instr&&d.user?.ai_instructions&&!S.cfg.sys)S.cfg.sys=d.user.ai_instructions;
  save();return R}
 function startWith(id,i){const c=S.chars.find(x=>x.id===id),cur=S.chats[id];if(cur?.length&&(cur.some(m=>m.r==='u')||S.title?.[id]))(S.old[id]=S.old[id]||[]).unshift({id:uid(),t:Date.now(),msgs:cur,pid:S.cp?.[id],title:S.title?.[id]||previewOf(cur)});delete S.cp?.[id];delete S.title?.[id];
@@ -1688,24 +1718,24 @@ async function exportChat(c,format){
   else await dl(n,chatTranscript(c),'text/plain');
  }catch(e){toast('Couldn’t export the chat: '+e.message)}
 }
-function applyChatImport(c,mode){
+function applyChatImport(c,mode,opt={}){
  const p=V.cimp;if(!p||p.cid!==c.id)return;
  const d=p.d,snap={chat:clone(S.chats[c.id]||[]),old:clone(S.old[c.id]||[]),title:S.title?.[c.id],cp:S.cp?.[c.id],act:S.act?.[c.id],memo:clone(S.memo?.[c.id]||[])};
- const imported=clone(d.msgs),branches=clone(d.branches||[]);
+ const useBr=opt.br!==false,useMem=opt.mem!==false,useMeta=opt.meta!==false;
+ const imported=clone(d.msgs),branches=useBr?clone(d.branches||[]):[];
  for(const b of branches){const bp=S.personas.find(x=>x.name.toLowerCase()===String(b.persona||'').toLowerCase());if(bp)b.pid=bp.id}
- const persona=S.personas.find(x=>x.name.toLowerCase()===String(d.persona||'').toLowerCase());
+ const persona=useMeta?S.personas.find(x=>x.name.toLowerCase()===String(d.persona||'').toLowerCase()):null;
  if(mode==='append'){
   S.chats[c.id]=(S.chats[c.id]||[]).concat(imported);
   if(branches.length)(S.old[c.id]=S.old[c.id]||[]).unshift(...branches);
-  if(d.memories?.length)(S.memo[c.id]=S.memo[c.id]||[]).push(...clone(d.memories));
-  if(d.title&&!S.title?.[c.id])S.title[c.id]=d.title;
+  if(useMem&&d.memories?.length)(S.memo[c.id]=S.memo[c.id]||[]).push(...clone(d.memories));
+  if(useMeta&&d.title&&!S.title?.[c.id])S.title[c.id]=d.title;
  }else{
   if((S.chats[c.id]||[]).some(m=>m.r==='u')||S.title?.[c.id])archiveChat(c.id);
   S.chats[c.id]=imported;
   if(branches.length)(S.old[c.id]=S.old[c.id]||[]).unshift(...branches);
-  S.memo[c.id]=clone(d.memories||[]);
-  if(d.title)S.title[c.id]=d.title;else delete S.title?.[c.id];
-  (S.act=S.act||{})[c.id]=d.act||Date.now();
+  if(useMem)S.memo[c.id]=clone(d.memories||[]);
+  if(useMeta){if(d.title)S.title[c.id]=d.title;else delete S.title?.[c.id];(S.act=S.act||{})[c.id]=d.act||Date.now()}
  }
  if(persona)(S.cp=S.cp||{})[c.id]=persona.id;
  V.cimp=null;V.sheet=null;V.chatView='chat';V.edit=null;V.fq='';V.fcur=0;V.readAnchor=null;V.limit=CHATWIN;V.stick=true;
@@ -1729,13 +1759,13 @@ function charView(c,pv){
  const story=`<h2 class="h2">Choose how the story begins</h2>`+(gs.length?`<div class="card2 pad gtext">${rich(rep(gs[gi],c,personaName(S.persona)))}</div><div class="rowh"><button class="ib big" data-a="gnav" data-d="-1">${I('left')}</button><span class="note">${gi+1} / ${gs.length}</span><button class="ib big" data-a="gnav" data-d="1">${I('right')}</button></div>${pv?`<button class="btn full" data-a="pimp" data-s="1" data-i="${gi}" style="margin-top:8px">💬 Import &amp; start with this opening</button>`:`<button class="btn full" data-a="start" data-id="${c.id}" data-i="${gi}" style="margin-top:8px">💬 Start with this opening</button>`}`:'<p class="ps">This character has no greeting. Open a chat and write the first message.</p>')
   +sec('About',c.about)+(c.about?(c.id?`<button class="lnk" style="color:var(--ac);margin-top:6px" data-a="cfind" data-id="${c.id}">${I('retry','sm')} Refresh About from the hub</button>`:''):`<h2 class="h2">About</h2><p class="ps">No About yet.${c.id?` <button class="lnk" style="color:var(--ac)" data-a="cfind" data-id="${c.id}">Find it on the hub</button>`:''}</p>`)+meta;
  const card=sec('Description',c.desc)+sec('Personality',c.pers)+sec('Scenario',c.scen)+sec('Definition',c.ex)+((S.links[c.id]||[]).length?`<h2 class="h2">Lorebooks</h2><div class="tags">${S.links[c.id].map(i=>S.books.find(b=>b.id===i)).filter(Boolean).map(b=>`<span class="chip">📖 ${esc(b.name)}</span>`).join('')}</div>`:'')
-  ;
+  ,lore=+(pv?.lore||0),link=+(pv?.linked||0),what=pv?`<h2 class="h2" style="margin-top:18px">What to import</h2><div class="card2 pad">`+((c.img||c.banner)?`<label class="chk"><input type="checkbox" id="p_img" checked>Portrait and images</label>`:'')+(gs.length?`<label class="chk"><input type="checkbox" id="p_first" checked>Opening message${gs.length===1?'':'s'} (${gs.length})</label>`:'')+((lore||link)?`<label class="chk"><input type="checkbox" id="p_lore" checked>Lorebook${(lore+link)===1?'':'s'}${lore?` · ${lore} entr${lore===1?'y':'ies'} inside`:''}${link?` · ${link} linked`:''}</label>`:'')+`</div>`:'';
  return`<header><button class="ib big" data-a="home" aria-label="Home">${I('home')}</button><button class="ib big" data-a="${pv?'pback':'home'}" aria-label="Back">${I('back')}</button>${pv?'':'<span style="flex:1"></span><button class="ib big" data-a="cexp" aria-label="Export character" title="Export character">'+I('download')+'</button>'}</header><main><div class="hero">${img?`<img src="${img}" alt="">`:`<div class="ph">${esc(c.name[0])}</div>`}</div>
  <div class="ctr"><h1>${esc(c.name)}</h1><p class="ps" style="margin:0 0 4px">${esc(strip(c.about||'').slice(0,110))}${(c.about||'').length>110?'…':''}</p>${c.creator?`<p class="note" style="margin:0 0 14px">By ${esc(c.creator)}</p>`:'<div style="height:14px"></div>'}</div>
  ${pv?`<button class="btn full" data-a="pimp">${I('download')} Import</button>`:`<button class="btn full" data-a="open" data-id="${c.id}">💬 ${has?'Continue chat':'Chat now'}</button>`}
  ${pv?`<div class="acts" style="margin-top:10px"><button class="btn s" style="flex:1" data-a="pback">${V.pq?.length>1?'Skip':'Cancel'}</button></div>`:`<div class="acts" style="margin-top:10px"><button class="btn s" style="flex:1" data-a="editc">${I('pen','sm')} Edit</button><button class="btn s" style="flex:1" data-a="cnew" data-id="${c.id}">＋ New chat</button></div>`}
  ${pv?`<div class="card2 stats" style="margin-top:18px"><div><b>${fmt(tk)}</b><span>tokens</span></div><div><b>${gs.length}</b><span>greetings</span></div><div><b>${pv.lore}</b><span>lore entries</span></div></div>${c.creator?`<div class="card2 pad" style="flex-direction:row;align-items:center;gap:14px"><div class="av">${esc(c.creator[0]||'?')}</div><div><b>${esc(c.creator)}</b><div class="note" style="margin:0">${[pv.stars?'⭐ '+pv.stars:'',pv.dl?pv.dl+' downloads':''].filter(Boolean).join(' · ')||'Creator'}</div></div></div>`:''}`:`<div class="card2 stats" style="margin-top:18px"><div><b>${chats}</b><span>chats</span></div><div><b>${fmt(msgs)}</b><span>messages</span></div></div>`}
- <p class="note" style="text-align:center">${fmt(tk)} tokens · Updated ${dt(c.updated)}</p>
+ ${what}<p class="note" style="text-align:center">${fmt(tk)} tokens · Updated ${dt(c.updated)}</p>
  <div class="tabs"><button class="${V.cdt==='card'?'':'on'}" data-a="cdtab" data-id="story">Story</button><button class="${V.cdt==='card'?'on':''}" data-a="cdtab" data-id="card">Card</button></div>${V.cdt==='card'?card+(pv&&pv.lore?`<h2 class="h2">Lorebook</h2><p class="body">Includes ${pv.lore} lorebook entries.</p>`:'')+(pv&&pv.linked?`<p class="body">Also links ${pv.linked} lorebook${pv.linked===1?'':'s'} on Chub. They come along when you import.</p>`:''):story}<div style="height:40px"></div></main>`}
 function browseHtml(){const B=bState(),items=browseVisible(),tagCounts=browseTagCounts(),recent=S.disc?.recent||[],selected=B.tags||[];
  const hasTag=t=>selected.some(x=>String(x).toLowerCase()===String(t).toLowerCase());
@@ -2131,6 +2161,7 @@ function sheetHtml(){const s=V.sheet;if(!s)return'';
     the hardware back button fires while one is still open). */
  if(!V.chat&&['edit','set','mems','rename','chats','find','prompt','chexp'].includes(s.t))return'';
  if(s.t==='cimp'&&!V.cimp)return'';
+ if(s.t==='bakprev'&&!V.bak)return'';
  let h='';
  if(s.t==='writingtools')h=`<div class="opt-head"><h2>Writing tools</h2><button class="ib" data-a="close" aria-label="Close">${I('close')}</button></div><button class="writing-action" data-a="mine">${I('pen')}Write my line${I('next','sm')}</button><button class="writing-action" data-a="regen">${I('retry')}Generate another reply${I('next','sm')}</button>`;
  if(s.t==='info')h=`<p style="white-space:pre-wrap;margin:0 0 4px">${esc(s.m)}</p><div class="acts"><button class="btn" data-a="close">OK</button></div>`;
@@ -2139,9 +2170,24 @@ function sheetHtml(){const s=V.sheet;if(!s)return'';
   h=`<h2>Edit character</h2>`+f('name','Name',1)+f('desc','Description',5)+f('pers','Personality',2)+f('scen','Scenario',3)+f('first','First message',4)+f('ex','Example dialogue',4)+f('sys','System prompt override',2)+`<div class="acts"><button class="btn" data-a="savec">Save</button><button class="btn s" data-a="avp">Avatar</button><button class="btn s" data-a="close">Cancel</button></div>`}
  if(s.t==='add')h=`<h2>Add</h2><div class="acts" style="flex-direction:column;margin-top:0"><button class="btn" data-a="imp2">Import cards or lorebooks</button><button class="btn s" data-a="newc">Create a character</button></div>`;
  if(s.t==='find')h=`<h2>Find in chat</h2><input id="fq" value="${esc(V.fq||'')}" placeholder="Search this conversation" autocomplete="off"><div class="rowh" style="margin-top:10px"><span class="note" id="fcount" aria-live="polite" style="margin:0">${findLabel()}</span><div class="acts" style="margin:0"><button class="ib" data-a="fprev" aria-label="Previous match">${I('left')}</button><button class="ib" data-a="fnext" aria-label="Next match">${I('right')}</button></div></div><p class="note">Matches are highlighted in the conversation. The arrows jump between messages.</p><div class="acts"><button class="btn s" data-a="close">Close</button></div>`;
- if(s.t==='cprev'){const p=V.prev;h=`<div class="phero">${p.img?`<img src="${esc(p.img)}" alt="" referrerpolicy="no-referrer">`:`<div class="ph">${esc(first(p.name))}</div>`}</div><h2 style="text-align:center;margin:14px 0 2px;font-size:24px">${esc(p.name)}</h2>${p.creator?`<p class="note" style="text-align:center;margin:0 0 6px">By ${esc(p.creator)}</p>`:''}<h2 class="h2" style="margin-top:16px">About</h2><p class="body">${esc(p.about||'No description provided.')}</p>`+(p.tags?.length?`<div class="tags" style="margin-top:12px">${p.tags.slice(0,14).map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div>`:'')+(p.stats?`<p class="ps" style="margin:10px 0 0">${esc(p.stats)}</p>`:'')+`<div class="acts"><button class="btn wide" data-a="pimp" style="flex:2">Import</button><button class="btn s" data-a="pskip" style="flex:1">${V.pq?.length>1?'Skip':'Cancel'}</button></div>`+(p.creator?`<button class="btn s" data-a="bcreator" data-c="${esc(p.creator)}" style="width:100%;margin-top:8px">More by ${esc(p.creator)}</button>`:'')}
+ if(s.t==='cprev'){const p=V.prev,gn=[p.c?.first,...(p.c?.alts||[])].filter(Boolean).length,lore=+p.lore||0,link=+p.linked||0;
+  const what=(p.img||gn||lore||link)?`<h2 class="h2" style="margin-top:16px">What to import</h2><div class="card2 pad">`+(p.img?`<label class="chk"><input type="checkbox" id="p_img" checked>Portrait and images</label>`:'')+(gn?`<label class="chk"><input type="checkbox" id="p_first" checked>Opening message${gn===1?'':'s'} (${gn})</label>`:'')+((lore||link)?`<label class="chk"><input type="checkbox" id="p_lore" checked>Lorebook${(lore+link)===1?'':'s'}${lore?` · ${lore} entr${lore===1?'y':'ies'} inside`:''}${link?` · ${link} linked`:''}</label>`:'')+`</div>`:'';
+  h=`<div class="phero">${p.img?`<img src="${esc(p.img)}" alt="" referrerpolicy="no-referrer">`:`<div class="ph">${esc(first(p.name))}</div>`}</div><h2 style="text-align:center;margin:14px 0 2px;font-size:24px">${esc(p.name)}</h2>${p.creator?`<p class="note" style="text-align:center;margin:0 0 6px">By ${esc(p.creator)}</p>`:''}<h2 class="h2" style="margin-top:16px">About</h2><p class="body">${esc(p.about||'No description provided.')}</p>`+(p.tags?.length?`<div class="tags" style="margin-top:12px">${p.tags.slice(0,14).map(t=>`<span class="chip">${esc(t)}</span>`).join('')}</div>`:'')+(p.stats?`<p class="ps" style="margin:10px 0 0">${esc(p.stats)}</p>`:'')+what+`<div class="acts"><button class="btn wide" data-a="pimp" style="flex:2">Import</button><button class="btn s" data-a="pskip" style="flex:1">${V.pq?.length>1?'Skip':'Cancel'}</button></div>`+(p.creator?`<button class="btn s" data-a="bcreator" data-c="${esc(p.creator)}" style="width:100%;margin-top:8px">More by ${esc(p.creator)}</button>`:'')}
  if(s.t==='llai'){const d=V.llai.d,cn=d.chats||[],ids=new Set((d.characters||[]).map(x=>x.id)),have=cn.filter(x=>ids.has(x.character_id)).length,mc=cn.reduce((a,x)=>a+(x.messages||[]).length,0);
-  h=`<h2>Import from LLAI</h2><p class="ps">Account export for ${esc(d.user?.display_name||d.user?.username||'your account')}.</p><div class="card2 pad"><div class="rowh"><span>Characters</span><b>${(d.characters||[]).length}</b></div><div class="rowh"><span>Personas</span><b>${(d.personas||[]).length}</b></div><div class="rowh"><span>Lorebooks</span><b>${(d.lorebooks||[]).length}</b></div><div class="rowh"><span>Chats</span><b>${cn.length} (${mc} messages)</b></div></div><label class="chk"><input type="checkbox" id="l_stub" checked>Include the ${cn.length-have} chats whose characters aren’t in the export (creates placeholder characters)</label><label class="chk"><input type="checkbox" id="l_instr" checked>Use your AI instructions as the system prompt</label><p class="note">Images aren’t part of the export, so avatars and covers are left blank. Importing the same file again skips what’s already there.</p><div class="acts"><button class="btn wide" data-a="llaigo">Import</button><button class="btn s" data-a="close">Cancel</button></div>`}
+  const cats=[['l_chars','Characters',(d.characters||[]).length],['l_pers','Personas',(d.personas||[]).length],['l_books','Lorebooks',(d.lorebooks||[]).length],['l_chats','Chats',cn.length]].filter(x=>x[2]>0).map(x=>`<label class="chk"><input type="checkbox" id="${x[0]}" checked>${x[1]} (${x[2]})</label>`).join('');
+  h=`<h2>Import from LLAI</h2><p class="ps">Account export for ${esc(d.user?.display_name||d.user?.username||'your account')}.</p><h2 class="h2" style="margin-top:14px">What to import</h2><div class="card2 pad">${cats}</div>${cn.length?`<label class="chk"><input type="checkbox" id="l_stub" checked>Include the ${cn.length-have} chats whose characters aren’t in the export (creates placeholder characters)</label>`:''}${d.user?.ai_instructions?`<label class="chk"><input type="checkbox" id="l_instr" checked>Use your AI instructions as the system prompt</label>`:''}<p class="note">Images aren’t part of the export, so avatars and covers are left blank. Importing the same file again skips what’s already there.</p><div class="acts"><button class="btn wide" data-a="llaigo">Import selected</button><button class="btn s" data-a="close">Cancel</button></div>`}
+ if(s.t==='bakprev'){const d=V.bak?.d||{},ch=(d.chars||[]).length,bk=(d.books||[]).length,ct=Object.keys(d.chats||{}).length,br=Object.values(d.old||{}).reduce((a,x)=>a+(x?.length||0),0),mm=Object.values(d.memo||{}).reduce((a,x)=>a+(x?.length||0),0),pe=(d.personas||[]).length,pr=(d.provs||[]).length,md=(d.models||[]).length,th=(d.themes||[]).length;
+  const row=(id,label,sub)=>`<label class="chk"><input type="checkbox" id="${id}" checked><span><b>${label}</b><small class="note" style="display:block">${sub}</small></span></label>`;
+  h=`<h2>Restore backup</h2><p class="ps">Choose what to bring back${d.ts?` from ${esc(new Date(d.ts).toLocaleString())}`:''}. Anything you leave off stays as it is now.</p><div class="card2 pad">`+
+   (ch?row('b_chars','Characters',`${ch} character${ch===1?'':'s'}`):'')+
+   (bk?row('b_books','Lorebooks',`${bk} book${bk===1?'':'s'}`):'')+
+   (ct?row('b_chats','Chats',`${ct} conversation${ct===1?'':'s'}${br?` · ${br} branch${br===1?'':'es'}`:''}`):'')+
+   (mm?row('b_memo','Memories',`${mm} note${mm===1?'':'s'}`):'')+
+   (pe?row('b_pers','Personas',`${pe} persona${pe===1?'':'s'}`):'')+
+   (pr?row('b_provs','Providers and models',`${pr} connection${pr===1?'':'s'}${md?` · ${md} model${md===1?'':'s'}`:''}`):'')+
+   row('b_look','Appearance',th?`${th} custom theme${th===1?'':'s'}`:'Theme, text and chat style')+
+   row('b_cfg','Settings','Writing options, limits and instructions')+
+   `</div><p class="note">Restoring replaces the sections you choose. API keys and your update token already on this device are kept.</p><div class="acts"><button class="btn wide" data-a="bakgo">Restore selected</button><button class="btn s" data-a="close">Cancel</button></div>`}
  if(s.t==='rphrase'){const w=(V.rphrase||'').split(' ');h=`<h2>Your recovery phrase</h2><p class="ps">Write these 12 words down, in order, and keep them somewhere safe. They are the only way back in if you forget your password. They won’t be shown again.</p><div class="words">${w.map((x,i)=>`<span><i>${i+1}</i>${x}</span>`).join('')}</div><div class="acts"><button class="btn s" data-a="rcopy">Copy</button><button class="btn wide" data-a="rdone">I’ve saved it</button></div>`}
  if(s.t==='pick'){} // picker lives in its own layer (#sh2), see pickHtml()
  if(s.t==='prompt'){const pct=s.limit>0?s.pct:0;
@@ -2191,8 +2237,9 @@ function sheetHtml(){const s=V.sheet;if(!s)return'';
  if(s.t==='chexp')h=`<h2>Export chat</h2><p class="ps">Choose a readable transcript or a complete Hearth archive.</p><div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="chexptxt">${I('download')} Text transcript</button><button class="btn s full" data-a="chexpjson">${I('download')} JSON archive</button></div><p class="note">The text file is easy to read and share. The JSON archive keeps swipes, branches, memories and chat settings.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`;
  if(s.t==='cimp'&&V.cimp){const p=V.cimp,c=S.chars.find(x=>x.id===p.cid),d=p.d,br=(d.branches||[]).length;
   if(!c)return'';
+  const tg=(br||d.memories?.length||d.title||d.persona)?`<h2 class="h2" style="margin-top:14px">What to import</h2><div class="card2 pad">`+(br?`<label class="chk"><input type="checkbox" id="c_br" checked>Branches (${br})</label>`:'')+(d.memories?.length?`<label class="chk"><input type="checkbox" id="c_mem" checked>Memories (${d.memories.length})</label>`:'')+((d.title||d.persona)?`<label class="chk"><input type="checkbox" id="c_meta" checked>Title and persona</label>`:'')+`</div>`:'';
   h=`<h2>Import chat</h2><p class="ps">${esc(d.file||'Chat file')} · ${d.msgs.length} message${d.msgs.length===1?'':'s'}${br?` · ${br} branch${br===1?'':'es'}`:''} → ${esc(c.name)}</p>`+
-  `<p class="note">${d.format==='json'?'This Hearth archive restores swipes, branches, memories and chat settings.':'This transcript restores the messages. Blank lines separate messages, and speaker names are matched to you and '+esc(c.name)+'.'}</p>`+
+  `<p class="note">${d.format==='json'?'This Hearth archive restores swipes, branches, memories and chat settings.':'This transcript restores the messages. Blank lines separate messages, and speaker names are matched to you and '+esc(c.name)+'.'}</p>`+tg+
   `<div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="cimpnew">Add as new branch</button><button class="btn s full" data-a="cimpappend">Append to this chat</button></div><p class="note">A new branch keeps the current conversation under Branches &amp; chats. Append adds the imported messages after the current chat.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`}
  if(s.t==='cexp')h=`<h2>Export character</h2><p class="ps">Save a card you can import into Hearth or another character app.</p><div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="cexpjson">${I('download')} JSON card</button><button class="btn s full" data-a="cexppng">${I('download')} PNG card</button></div><p class="note">JSON keeps the text, attached lorebooks and Hearth images. PNG is a single portable image with the portrait and the same character data inside.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`;
  return`<div class="sheet" data-a="bg"><div><i class="grab"></i>${h}</div></div>`}
@@ -2472,7 +2519,7 @@ function renderRaw(scroll){const a=$('#app');if(V.loading||V.locked||V.picker){a
   const pq=$('#pq');if(pq)pq.oninput=()=>{const q=pq.value.toLowerCase().trim();s2.querySelectorAll('.prow').forEach(e=>e.style.display=!q||(e.dataset.q||'').includes(q)?'':'none')}}}
  ambSync();syncHist();bootFinish()}
 document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t)return;const a=t.dataset.a,id=t.dataset.id,i=+t.dataset.i;
- if(a==='bg'&&e.target!==t)return;if(a==='bg'&&V.sheet?.t==='rphrase')return;if(a==='bg'||a==='close'){const wasFind=V.sheet?.t==='find';V.sheet=null;V.prev=null;V.pq=null;V.llai=null;V.cimp=null;if(wasFind){V.fq='';V.fcur=0}return render()}
+ if(a==='bg'&&e.target!==t)return;if(a==='bg'&&V.sheet?.t==='rphrase')return;if(a==='bg'||a==='close'){const wasFind=V.sheet?.t==='find';V.sheet=null;V.prev=null;V.pq=null;V.llai=null;V.bak=null;V.cimp=null;if(wasFind){V.fq='';V.fcur=0}return render()}
  if(a==='pickbg'&&e.target!==t)return;if(a==='pickbg'||a==='pickx'){V.pick=null;return render()}
  if(V.busy&&!['stop','back','jump'].includes(a)&&!['info'].includes(V.sheet?.t))return;
  const c=V.chat&&C();
@@ -2492,13 +2539,16 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t
   recover:async()=>{const ph=normPh($('#rp').value),n=$('#np').value,cf=$('#nc').value;if(!S.lock?.rhash||await hsh(ph,S.lock.rsalt)!==S.lock.rhash)return toast('That recovery phrase doesn’t match');if(n.length<4)return toast('Use at least 4 characters');if(n!==cf)return toast('Passwords do not match');const salt=uid()+uid();S.lock={...S.lock,salt,hash:await hsh(n,salt)};save();V.locked=false;V.forgot=false;toast('Password reset');render()},
   pickacct:async()=>{const id=t.dataset.id;try{V.ctl?.abort()}catch(e){}if(idbOK)await flushSave();await loadAcct(id)},
   backpick:async()=>{try{V.ctl?.abort()}catch(e){}if(idbOK)await flushSave();V.locked=false;V.forgot=false;V.chat=null;V.sheet=null;V.picker=true;render()},
-  llaigo:()=>{const o={stub:$('#l_stub').checked,instr:$('#l_instr').checked},d=V.llai.d;V.sheet=null;V.llai=null;render();toast('Importing…');setTimeout(()=>{const r=importLLAI(d,o);toast(`Imported ${r.c} characters, ${r.p} personas, ${r.l} lorebooks, ${r.ch} chats`);render()},60)},
+  llaigo:()=>{const on=id=>{const e=$('#'+id);return e?e.checked:true},o={chars:on('l_chars'),pers:on('l_pers'),books:on('l_books'),chats:on('l_chats'),stub:on('l_stub'),instr:on('l_instr')},d=V.llai.d;
+   if(!['chars','pers','books','chats'].some(k=>o[k])&&!o.instr)return toast('Choose what to import');
+   V.sheet=null;V.llai=null;render();toast('Importing…');setTimeout(()=>{const r=importLLAI(d,o);toast(`Imported ${r.c} characters, ${r.p} personas, ${r.l} lorebooks, ${r.ch} chats`);render()},60)},
   bview:()=>{const n=V.br.items[i];previewFp(n.fullPath,n.src||'chub',n)},
   
   pback:()=>{if(V.pq?.length){V.pq.shift();return nextPrev()}closePrev()},
   pimp:async()=>{const p=V.prev,st=t.dataset.s,gi=+t.dataset.i||0;let nid=null;
-   if(p.src==='hub'){const n=S.chars.length;IMPOPT={direct:true,about:p.c.about};await importFiles([new File([p.bytes],'card.png',{type:'image/png'})]);IMPOPT=null;if(S.chars.length>n){nid=LASTC;if(V.br)V.br.done[p.fp]=1;const extra=await attachHubBooks(nid,p.node,p.fp);if(extra)toast('Added '+extra+' linked lorebook'+(extra===1?'':'s'))}}
-   else{const it=V.pq.shift();addChar(it.j,it.img,'',p.c.about);nid=S.chars[S.chars.length-1].id}
+   const on=id=>{const e=$('#'+id);return e?e.checked:true},sel={img:on('p_img'),first:on('p_first'),lore:on('p_lore')};
+   if(p.src==='hub'){const n=S.chars.length;IMPOPT={direct:true,about:p.c.about,sel};await importFiles([new File([p.bytes],'card.png',{type:'image/png'})]);IMPOPT=null;if(S.chars.length>n){nid=LASTC;if(V.br)V.br.done[p.fp]=1;if(sel.lore){const extra=await attachHubBooks(nid,p.node,p.fp);if(extra)toast('Added '+extra+' linked lorebook'+(extra===1?'':'s'))}}}
+   else{const it=V.pq.shift();addChar(it.j,it.img,'',p.c.about,sel);nid=S.chars[S.chars.length-1].id}
    const c=S.chars.find(x=>x.id===nid);if(c&&p.fp){c.fp=p.fp;c.site=p.site}save();
    if(V.pq?.length)return nextPrev();V.prev=null;V.pq=null;if(!nid)return closePrev();if(st)startWith(nid,gi);else goDetail(nid)},
   cfind:async()=>{const c=S.chars.find(x=>x.id===id);toast('Fetching About…');try{let fp=c.fp,site=c.site||'chub',nd={};
@@ -2642,8 +2692,11 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t
   chexptxt:()=>{const x=c;V.sheet=null;render();if(x)exportChat(x,'text')},
   chexpjson:()=>{const x=c;V.sheet=null;render();if(x)exportChat(x,'json')},
   impchat:()=>$('#fc').click(),
-  cimpnew:()=>{const p=V.cimp,ch=p&&S.chars.find(x=>x.id===p.cid);if(ch)applyChatImport(ch,'new')},
-  cimpappend:()=>{const p=V.cimp,ch=p&&S.chars.find(x=>x.id===p.cid);if(ch)applyChatImport(ch,'append')},
+  cimpnew:()=>{const p=V.cimp,ch=p&&S.chars.find(x=>x.id===p.cid),on=id=>{const e=$('#'+id);return e?e.checked:true};if(ch)applyChatImport(ch,'new',{br:on('c_br'),mem:on('c_mem'),meta:on('c_meta')})},
+  cimpappend:()=>{const p=V.cimp,ch=p&&S.chars.find(x=>x.id===p.cid),on=id=>{const e=$('#'+id);return e?e.checked:true};if(ch)applyChatImport(ch,'append',{br:on('c_br'),mem:on('c_mem'),meta:on('c_meta')})},
+  bakgo:()=>{const d=V.bak?.d;if(!d)return;const on=id=>{const e=$('#'+id);return e?e.checked:false},sel={chars:on('b_chars'),books:on('b_books'),chats:on('b_chats'),memo:on('b_memo'),pers:on('b_pers'),provs:on('b_provs'),look:on('b_look'),cfg:on('b_cfg')};
+   if(!Object.values(sel).some(Boolean))return toast('Choose what to restore');
+   V.bak=null;V.sheet=null;applyBackup(d,sel);toast('Backup restored')},
   bak:backupNow,rest:pick,
   termux:async()=>{toast('Starting the Termux backup server…');const ok=await startBackupServer(true);toast(ok?'Backup server is running on 127.0.0.1:8765':'Could not start it. In Termux run: bash native/termux-setup.sh')},
   updnow:()=>checkUpdate(true),
@@ -2754,7 +2807,7 @@ applyTheme();setTimeout(loadCustomFont,700);setTimeout(autoUpd,3000);document.ad
 function goBack(){if(V.loading)return false;if(V.picker)return false;
  if(V.pick){V.pick=null;render();return true}
  if(V.locked){if(V.forgot){V.forgot=false;render();return true}if(ACCOUNTS.length>1){(async()=>{try{V.ctl?.abort()}catch(e){}if(idbOK)await flushSave();V.locked=false;V.forgot=false;V.chat=null;V.sheet=null;V.picker=true;render()})();return true}return false}
- if(V.sheet){if(V.sheet.t==='rphrase')return true;V.sheet=null;V.prev=null;V.llai=null;render();return true}
+ if(V.sheet){if(V.sheet.t==='rphrase')return true;V.sheet=null;V.prev=null;V.llai=null;V.bak=null;render();return true}
  if(V.chat){try{V.ctl?.abort()}catch(e){}V.chat=null;V.edit=null;render();return true}
  const t=V.tab;if(t==='home')return false;
  if(t==='editor'){const b=V.ed?.back||{tab:'home'};V.ed=null;V.tab=b.tab;b.chat?openChat(b.chat):render();return true}

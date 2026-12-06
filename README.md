@@ -74,8 +74,9 @@ that boots the app and checks the release catalog, long-chat windowing, find,
 delete and undo history, reply swipes, message branches and regeneration,
 message times, preview greetings, Discover search filters and tags, the
 compact chat options, the motion setting, lorebook visibility, character
-card export as JSON and PNG, chat archive export and import, and separate
-continued reply bubbles.
+card export as JSON and PNG, chat archive export and import, selective imports
+for cards, LLAI exports, backups and chat archives, and separate continued
+reply bubbles.
 
 ## Signing
 
@@ -99,7 +100,7 @@ update appears as a banner; restart the app to apply it.
 Web changes can be delivered this way. Native changes — the Android back
 button, the app icon, the Termux bridge — need a new APK installed once.
 
-**Profile → Updates** also prints the running build (`v0.1 · build 54`).
+**Profile → Updates** also prints the running build (`v0.1 · build 55`).
 Check that line after an update: if the build number did not change, the
 update was not applied yet.
 
@@ -115,6 +116,14 @@ the stored copy disappears, the next launch downloads it again instead of
 waiting for the six-hour check.
 
 ## What changed
+
+Build 55 adds selective imports. A character card preview now lets you keep or
+leave its portrait, opening messages and lorebook before importing. LLAI
+exports can bring characters, personas, lorebooks and chats independently.
+Restoring a backup opens a section list so characters, lorebooks, chats,
+memories, personas, providers, appearance and settings can each be restored on
+their own, and a chat archive can include or skip its branches, memories, title
+and persona.
 
 Build 54 makes **Continue** start a new reply bubble instead of extending the
 previous one. The continued bubble has its own **New reply**, **Continue** and
