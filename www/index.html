@@ -683,7 +683,7 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 </div>
 <div id="app"></div>
 <input type="file" id="f" accept=".png,.json,image/png,application/json" multiple hidden><input type="file" id="fa" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden><input type="file" id="fc" accept=".txt,.json,text/plain,application/json" hidden>
-<script>var VER=55,PUB='0.1';try{
+<script>var VER=56,PUB='0.1';try{
  const L=localStorage,o=L.getItem('hearth_ota'),m=o&&o.match(/var VER=(\d+)/),ov=m?+m[1]:0;
  /* A truncated download must never be written over the running app: that is
     how you get a half-rendered screen with pieces missing. */
@@ -775,6 +775,12 @@ const THEMES=[
 /* Release notes under Profile → What's new. Newest first; items are plain
    text and are escaped when the catalog renders them. */
 const CHANGELOG=[
+ {v:56,when:'10 December 2026',title:'Lorebooks you can share',items:[
+  'Export any lorebook from its page as a World Info JSON file.',
+  'The JSON keeps entries, keywords, always-on entries and on/off switches, plus Hearth’s sticky, delay and cooldown timing.',
+  'Choose Text copy for a readable version with entry names, keys and contents.',
+  'Both formats take the lorebook’s name and save through the usual Hearth download path.'
+ ]},
  {v:55,when:'6 December 2026',title:'Import only what you need',items:[
   'Character cards, LLAI exports, chat archives and backups now open a preview with toggles before anything is applied.',
   'Choose the portrait, opening messages or lorebooks from a character card, and keep the rest of your library unchanged.',
@@ -1161,6 +1167,41 @@ function charBook(c){
   description:books.map(b=>b.desc).filter(Boolean).join('\n\n'),entries,
   extensions:{hearth:{books:books.map(b=>b.name)}}};
 }
+/* A lorebook leaves Hearth as a World Info JSON file that imports into Hearth
+   or another character app, or as a readable text copy. */
+function bookJson(b){
+ const entries=(b.entries||[]).map((e,i)=>{
+  const x={keys:(e.keys||[]).filter(Boolean),secondary_keys:[],content:e.content||'',enabled:e.on!==false,
+   insertion_order:i,case_sensitive:false,name:e.name||'',priority:10,id:i,comment:e.name||'',
+   selective:false,constant:!!e.constant,position:'before_char',
+   sticky:e.sticky||0,delay:e.delay||0,cooldown:e.cooldown||0,
+   extensions:{hearth:{sticky:e.sticky||0,delay:e.delay||0,cooldown:e.cooldown||0}}};
+  return x;
+ }).filter(e=>e.content);
+ return {name:b.name||'Lorebook',description:b.desc||'',tags:(b.tags||[]).filter(Boolean),entries,
+  extensions:{hearth:{build:VER,cover:b.cover||''}}};
+}
+function bookText(b){
+ const lines=[b.name||'Lorebook'];
+ if(b.desc)lines.push('',b.desc);
+ if((b.tags||[]).length)lines.push('','Tags: '+b.tags.join(', '));
+ (b.entries||[]).forEach((e,i)=>{
+  if(!e.content)return;
+  const when=[e.constant?'Always on':(e.keys||[]).join(', ')||'No keys',e.on===false?'Off':'On'];
+  if(e.sticky)when.push('sticky '+e.sticky);
+  if(e.delay)when.push('delay '+e.delay);
+  if(e.cooldown)when.push('cooldown '+e.cooldown);
+  lines.push('',`${i+1}. ${e.name||e.keys?.[0]||'Entry'}`,'Keys: '+when.join(' · '),'',e.content);
+ });
+ return lines.join('\n')+'\n';
+}
+async function exportBook(b,format){
+ const n=safeFile((b.name||'Lorebook')+(format==='json'?'':' notes'),format==='json'?'json':'txt');
+ try{
+  if(format==='json')await dl(n,JSON.stringify(bookJson(b),null,2),'application/json');
+  else await dl(n,bookText(b),'text/plain');
+ }catch(e){toast('Couldn’t export the lorebook: '+e.message)}
+}
 function charCard(c){
  const ext={rag:c.rag||'',build:VER};
  for(const k of ['img','banner','bgimg','bg','fp','site'])if(c[k])ext[k]=c[k];
@@ -1393,7 +1434,7 @@ function thumb(file){return new Promise(r=>{const i=new Image(),url=URL.createOb
  i.onerror=()=>r('');i.src=url})}
 const bookCount=b=>{const e=b&&b.entries;return Array.isArray(e)?e.length:e&&typeof e==='object'?Object.keys(e).length:0};
 function normBook(j,name){const raw=j.entries||[],list=(Array.isArray(raw)?raw:Object.values(raw)).filter(e=>e&&typeof e==='object');
- return{id:uid(),name:j.name||name||'Lorebook',desc:j.description||'',tags:j.tags||[],cover:'',entries:list.map(e=>({
+ return{id:uid(),name:j.name||name||'Lorebook',desc:j.description||'',tags:j.tags||[],cover:j.extensions?.hearth?.cover||'',entries:list.map(e=>({
   name:e.comment||e.name||'',keys:[].concat(e.keys||e.key||[]).filter(Boolean),content:e.content||e.entry||'',
   constant:!!e.constant,sticky:e.sticky||0,delay:e.delay||0,cooldown:e.cooldown||0,on:e.enabled!==false&&!e.disable})).filter(e=>e.content)}}
 function addChar(j,img,fname,about,opt={}){const d=j.data||j;if(!d.name)throw Error('No character data found');
@@ -2242,6 +2283,7 @@ function sheetHtml(){const s=V.sheet;if(!s)return'';
   `<p class="note">${d.format==='json'?'This Hearth archive restores swipes, branches, memories and chat settings.':'This transcript restores the messages. Blank lines separate messages, and speaker names are matched to you and '+esc(c.name)+'.'}</p>`+tg+
   `<div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="cimpnew">Add as new branch</button><button class="btn s full" data-a="cimpappend">Append to this chat</button></div><p class="note">A new branch keeps the current conversation under Branches &amp; chats. Append adds the imported messages after the current chat.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`}
  if(s.t==='cexp')h=`<h2>Export character</h2><p class="ps">Save a card you can import into Hearth or another character app.</p><div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="cexpjson">${I('download')} JSON card</button><button class="btn s full" data-a="cexppng">${I('download')} PNG card</button></div><p class="note">JSON keeps the text, attached lorebooks and Hearth images. PNG is a single portable image with the portrait and the same character data inside.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`;
+ if(s.t==='bexp'){const b=S.books.find(x=>x.id===s.id);if(!b)return'';h=`<h2>Export lorebook</h2><p class="ps">Save “${esc(b.name)}” with its ${b.entries.length} entr${b.entries.length===1?'y':'ies'}, keywords and timing.</p><div class="acts" style="flex-direction:column;margin-top:12px"><button class="btn full" data-a="bexpjson">${I('download')} World Info JSON</button><button class="btn s full" data-a="bextxt">${I('download')} Text copy</button></div><p class="note">JSON imports into Hearth or another character app. The text copy is easy to read and share.</p><div class="acts"><button class="btn s" data-a="close">Cancel</button></div>`}
  return`<div class="sheet" data-a="bg"><div><i class="grab"></i>${h}</div></div>`}
 function ctxBar(c,h){const e=ctxEst(c,h);if(!e)return'';
  return`<div class="ctxbar" data-a="prompt" title="See what gets sent"><i style="width:${e.pct}%;${e.pct>85?'background:var(--dg)':''}"></i></div>`}
@@ -2280,7 +2322,7 @@ function edHtml(){const{k,o,isNew}=V.ed,N={c:'Character',p:'Persona',l:'Lorebook
   +`<div class="three"><div><label>Delay</label><input id="f_delay" type="number" value="${o.delay||0}"></div><div><label>Cooldown</label><input id="f_cooldown" type="number" value="${o.cooldown||0}"></div><div><label>Sticky</label><input id="f_sticky" type="number" value="${o.sticky||0}"></div></div><p class="ps" style="margin-top:10px">Delay: turns to wait after keyword first appears. Cooldown: turns it stays silent after firing. Sticky: turns it lingers after keyword disappears.</p>`+chk('on','Enabled','Disabled entries never fire.');
  return h+`<div class="foot"><button class="lnk big" data-a="edback">Cancel</button><button class="btn wide" data-a="edsave">${isNew?'Create':'Save'} ${N}</button></div>${isNew?'':'<button class="btn d" style="width:100%;margin-top:12px" data-a="eddel">Delete</button>'}<div style="height:40px"></div></main>`}
 function bookHtml(){const b=S.books.find(x=>x.id===V.bk);if(!b){V.tab=S.look?.loreTab!==false?'lore':'home';return listHtml()}
- return `<header><button class="ib big" data-a="home" aria-label="Home">${I('home')}</button><button class="ib big" data-a="${S.look?.loreTab!==false?'tab':'home'}" data-id="lore" aria-label="Back">${I('back')}</button><span style="flex:1"></span><button class="ib big" data-a="api" aria-label="Settings">${I('gear')}</button></header><main>${b.cover?`<img class="cov" src="${b.cover}" alt="">`:''}<h1 class="pt" style="margin-top:16px">${esc(b.name)}</h1><p class="ps" style="margin-bottom:12px">${esc(b.desc||'')}</p><div class="tags">${(b.tags||[]).map(t=>`<span class="chip">#${esc(t)}</span>`).join('')}</div><div class="acts" style="margin:18px 0"><button class="btn" style="flex:1" data-a="newentry">+ New Entry</button><button class="btn s" style="flex:1" data-a="editbook">${I('pen','sm')} Edit</button></div><h2 class="h2">Entries <span class="ps">${b.entries.length}</span></h2>`+b.entries.map((e,i)=>`<div class="card2 pad" data-a="editentry" data-i="${i}" style="${e.on?'':'opacity:.5'}"><div class="rowh"><div style="min-width:0"><b>${esc(e.name||e.keys[0]||'Entry')}</b><div class="ps" style="margin:4px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.constant?'Always on':esc(e.keys.slice(0,3).join(', ')+(e.keys.length>3?' +'+(e.keys.length-3):''))}</div></div><span style="white-space:nowrap"><button class="ib" data-a="emv" data-i="${i}" data-d="-1">${I('up','sm')}</button><button class="ib" data-a="emv" data-i="${i}" data-d="1">${I('dn','sm')}</button><span class="chev">›</span></span></div></div>`).join('')+'<div style="height:40px"></div></main>'}
+ return `<header><button class="ib big" data-a="home" aria-label="Home">${I('home')}</button><button class="ib big" data-a="${S.look?.loreTab!==false?'tab':'home'}" data-id="lore" aria-label="Back">${I('back')}</button><span style="flex:1"></span><button class="ib big" data-a="bexp" aria-label="Export lorebook" title="Export lorebook">${I('download')}</button><button class="ib big" data-a="api" aria-label="Settings">${I('gear')}</button></header><main>${b.cover?`<img class="cov" src="${b.cover}" alt="">`:''}<h1 class="pt" style="margin-top:16px">${esc(b.name)}</h1><p class="ps" style="margin-bottom:12px">${esc(b.desc||'')}</p><div class="tags">${(b.tags||[]).map(t=>`<span class="chip">#${esc(t)}</span>`).join('')}</div><div class="acts" style="margin:18px 0"><button class="btn" style="flex:1" data-a="newentry">+ New Entry</button><button class="btn s" style="flex:1" data-a="editbook">${I('pen','sm')} Edit</button></div><h2 class="h2">Entries <span class="ps">${b.entries.length}</span></h2>`+b.entries.map((e,i)=>`<div class="card2 pad" data-a="editentry" data-i="${i}" style="${e.on?'':'opacity:.5'}"><div class="rowh"><div style="min-width:0"><b>${esc(e.name||e.keys[0]||'Entry')}</b><div class="ps" style="margin:4px 0 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${e.constant?'Always on':esc(e.keys.slice(0,3).join(', ')+(e.keys.length>3?' +'+(e.keys.length-3):''))}</div></div><span style="white-space:nowrap"><button class="ib" data-a="emv" data-i="${i}" data-d="-1">${I('up','sm')}</button><button class="ib" data-a="emv" data-i="${i}" data-d="1">${I('dn','sm')}</button><span class="chev">›</span></span></div></div>`).join('')+'<div style="height:40px"></div></main>'}
 const PG2=['providers','import','memory','appr','apTheme','apText','apAv','apChat','apHome','apNew','instr','lim','upd','sec','accounts','sync','news'];
 const WL='apple anchor arrow atlas autumn badge bamboo basket beach berry bridge brook cabin candle canyon castle cedar cherry circle cliff cloud clover coast comet coral cotton crane crystal dawn delta desert diamond dragon dream eagle ember falcon feather field flame forest fossil garden garnet glacier grove harbor hazel heron honey island ivory jade jungle kettle lagoon lantern lemon lily lotus lunar maple marble meadow mirror moss mountain nectar ocean olive onyx orchid otter oyster panda pearl pebble pepper pine planet plum prairie quartz quill rabbit raven reef river robin saffron sage sand shadow silver sketch spruce stone storm summer sunset swan thistle thunder tiger timber topaz tulip valley velvet violet walnut willow winter wolf zephyr acorn alder amber aspen aurora basil beacon birch blossom boulder breeze cactus canoe cascade cinder citrus compass copper cove cricket cypress dune dusk echo elm fern fjord flint fog frost galaxy ginger granite gust harvest haven horizon hollow iris juniper kayak lark lavender ledge lichen lilac lynx magnet mango mesa mint mist monsoon nebula nutmeg oak oasis opal orbit pasture petal pier pollen poppy quail rapids ridge ripple rose rowan rune salmon sequoia shore skylark slate sparrow spring sterling stream sundial tundra turtle twilight vine vista wander warbler wheat whisper wren yarrow yew zenith almond bronze cobalt dahlia ebony fable glen hickory indigo jasmine laurel linen magnolia marigold mulberry nimbus orchard paddle peony pewter quince reed sable sienna tamarind teal thyme umber vanilla wisp wisteria zinnia ash bay bluff brisk cairn clay dell drift ferry gale gorge heath inlet knoll loam'.split(' '),normPh=t=>String(t||'').toLowerCase().trim().split(/\s+/).join(' ');
 async function verifyAuth(lk,inp){if(!lk?.hash)return true;inp=String(inp||'');if(await hsh(inp,lk.salt)===lk.hash)return true;if(lk.rhash){const n=normPh(inp);if(n.split(' ').length>=12&&await hsh(n,lk.rsalt)===lk.rhash)return true}return false}
@@ -2560,6 +2602,9 @@ document.addEventListener('click',e=>{const t=e.target.closest('[data-a]');if(!t
   cexp:()=>{const ch=S.chars.find(x=>x.id===(id||V.cd||V.chat));if(!ch)return;V.cd=ch.id;V.sheet={t:'cexp'};render()},
   cexpjson:()=>{const ch=S.chars.find(x=>x.id===(V.cd||V.chat));V.sheet=null;render();if(ch)exportChar(ch,'json')},
   cexppng:()=>{const ch=S.chars.find(x=>x.id===(V.cd||V.chat));V.sheet=null;render();if(ch)exportChar(ch,'png')},
+  bexp:()=>{const b=S.books.find(x=>x.id===(id||V.bk));if(!b)return;V.bk=b.id;V.sheet={t:'bexp',id:b.id};render()},
+  bexpjson:()=>{const b=S.books.find(x=>x.id===V.sheet?.id);V.sheet=null;render();if(b)exportBook(b,'json')},
+  bextxt:()=>{const b=S.books.find(x=>x.id===V.sheet?.id);V.sheet=null;render();if(b)exportBook(b,'txt')},
   gnav:()=>{const c=V.tab==='prev'?V.prev?.c:S.chars.find(x=>x.id===V.cd);if(!c)return;const n=[c.first,...(c.alts||[])].filter(Boolean).length;V.gi=Math.max(0,Math.min(n-1,(V.gi||0)+(+t.dataset.d)));render()},
   start:()=>startWith(id,i),cnew:()=>startWith(id,0),
   browse:()=>{if(V.sy)delete V.sy.lbrowse;bState();V.tab='browse';render();if(!V.br.items.length)chubSearch()},

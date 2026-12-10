@@ -74,9 +74,9 @@ that boots the app and checks the release catalog, long-chat windowing, find,
 delete and undo history, reply swipes, message branches and regeneration,
 message times, preview greetings, Discover search filters and tags, the
 compact chat options, the motion setting, lorebook visibility, character
-card export as JSON and PNG, chat archive export and import, selective imports
-for cards, LLAI exports, backups and chat archives, and separate continued
-reply bubbles.
+card export as JSON and PNG, lorebook export as World Info JSON or text, chat
+archive export and import, selective imports for cards, LLAI exports, backups
+and chat archives, and separate continued reply bubbles.
 
 ## Signing
 
@@ -100,7 +100,7 @@ update appears as a banner; restart the app to apply it.
 Web changes can be delivered this way. Native changes — the Android back
 button, the app icon, the Termux bridge — need a new APK installed once.
 
-**Profile → Updates** also prints the running build (`v0.1 · build 55`).
+**Profile → Updates** also prints the running build (`v0.1 · build 56`).
 Check that line after an update: if the build number did not change, the
 update was not applied yet.
 
@@ -116,6 +116,11 @@ the stored copy disappears, the next launch downloads it again instead of
 waiting for the six-hour check.
 
 ## What changed
+
+Build 56 adds lorebook export. Open a lorebook and tap the download button to
+save a World Info JSON file that imports back into Hearth or another character
+app, or a readable text copy. The JSON keeps entry keywords, always-on and
+on/off switches, and Hearth's sticky, delay and cooldown timing.
 
 Build 55 adds selective imports. A character card preview now lets you keep or
 leave its portrait, opening messages and lorebook before importing. LLAI
