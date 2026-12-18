@@ -117,6 +117,12 @@ waiting for the six-hour check.
 
 ## What changed
 
+Build 57 makes the app lighter and quicker. Replies and message rows are cached,
+plain prose skips the HTML parser, and message times are formatted once. Options,
+sheets and message actions now reuse the existing chat DOM or patch only the
+messages that changed instead of rebuilding the whole conversation. Account
+saves also share one database connection.
+
 Build 56 adds lorebook export. Open a lorebook and tap the download button to
 save a World Info JSON file that imports back into Hearth or another character
 app, or a readable text copy. The JSON keeps entry keywords, always-on and

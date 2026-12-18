@@ -84,7 +84,7 @@
   if(await hash(remote.payload)!==remote.digest)throw Error('The received snapshot is incomplete.');
   if(!live(id,state)||snapshot(id)!==localText)return;
   const db=await idb();
-  if(!live(id,state)||!idle()||snapshot(id)!==localText){db.close();return}
+  if(!live(id,state)||!idle()||snapshot(id)!==localText)return;
   const tx=db.transaction('k','readwrite'),store=tx.objectStore('k');
   const committed=new Promise((yes,no)=>{tx.oncomplete=yes;tx.onerror=tx.onabort=()=>no(tx.error||Error('Could not save synced account'))});
   const previous=S,oldAccounts=ACCOUNTS;
@@ -99,7 +99,6 @@
    store.put(localText,key(id)+':recovery');store.put(S,kS(id));store.put(ACCOUNTS,'accounts');store.put(checkpoint,key(id));
    await committed;
   }catch(e){if(ACCT_ID===id&&S===next){S=previous;ACCOUNTS=oldAccounts;render()}throw e}
-  finally{db.close()}
   panel(id).bound=checkpoint;panel(id).conflict=null;panel(id).recovery=true;
   if(ACCT_ID===id){applyTheme();render()}
   notice(id,'Received account at '+now());
