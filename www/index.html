@@ -683,7 +683,7 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 </div>
 <div id="app"></div>
 <input type="file" id="f" accept=".png,.json,image/png,application/json" multiple hidden><input type="file" id="fa" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden><input type="file" id="fc" accept=".txt,.json,text/plain,application/json" hidden>
-<script>var VER=57,PUB='0.1';try{
+<script>var VER=58,PUB='0.1';try{
  const L=localStorage,o=L.getItem('hearth_ota'),m=o&&o.match(/var VER=(\d+)/),ov=m?+m[1]:0;
  /* A truncated download must never be written over the running app: that is
     how you get a half-rendered screen with pieces missing. */
@@ -788,6 +788,12 @@ const THEMES=[
 /* Release notes under Profile → What's new. Newest first; items are plain
    text and are escaped when the catalog renders them. */
 const CHANGELOG=[
+ {v:58,when:'29 December 2026',title:'No lorebook cap',items:[
+  'Every triggered lorebook entry is now sent, not just the first eight.',
+  'Lorebook text is no longer cut off at 3,000 characters.',
+  'Keywords, always-on entries and sticky, delay and cooldown timing work as before.',
+  'Large lorebooks now use more tokens per reply, so set a context budget if your model has a small window.'
+ ]},
  {v:57,when:'18 December 2026',title:'A lighter, quicker Hearth',items:[
   'Replies and message rows are cached, so options, sheets and the same chat redraw without rebuilding every message.',
   'Editing, swiping, deleting and message actions patch only the messages that changed instead of replacing the whole conversation DOM.',
@@ -1568,7 +1574,7 @@ function lore(c,msgs){LF=[];const out=[],turns=i=>msgs.slice(i+1).filter(x=>x.r=
    if(!hit&&e.keys.length&&hitIn(e,msgs.slice(-(6+2*(e.sticky||0))))){hit=true;if(e.delay){const f=msgs.findIndex(m=>hitIn(e,[m]));hit=f>=0&&turns(f)>=e.delay}}
    if(hit&&e.cooldown&&msgs.filter(x=>x.r==='c').slice(-e.cooldown).some(x=>x.fl?.includes(fid)))hit=false;
    if(hit){out.push(rep(e.content,c));LF.push(fid)}})}
- return out.slice(0,8).join('\n\n').slice(0,3000)}
+ return out.join('\n\n')}
 function rag(t,h){if(!t)return'';const w=x=>x.toLowerCase().match(/[a-z0-9']{4,}/g)||[],q=new Set(w(h.slice(-6).map(m=>strip(m.t)).join(' ')));
  return t.split(/\n\s*\n/).map(p=>[p,w(p).filter(x=>q.has(x)).length]).filter(x=>x[1]>=2).sort((a,b)=>b[1]-a[1]).slice(0,3).map(x=>x[0].trim()).join('\n\n')}
 let IMPOPT=null,LASTC=null;
