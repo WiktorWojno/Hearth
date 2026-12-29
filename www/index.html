@@ -683,7 +683,7 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 </div>
 <div id="app"></div>
 <input type="file" id="f" accept=".png,.json,image/png,application/json" multiple hidden><input type="file" id="fa" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden><input type="file" id="fc" accept=".txt,.json,text/plain,application/json" hidden>
-<script>var VER=58,PUB='0.1';try{
+<script>var VER=59,PUB='0.1';try{
  const L=localStorage,o=L.getItem('hearth_ota'),m=o&&o.match(/var VER=(\d+)/),ov=m?+m[1]:0;
  /* A truncated download must never be written over the running app: that is
     how you get a half-rendered screen with pieces missing. */
@@ -788,6 +788,12 @@ const THEMES=[
 /* Release notes under Profile → What's new. Newest first; items are plain
    text and are escaped when the catalog renders them. */
 const CHANGELOG=[
+ {v:59,when:'29 December 2026',title:'Steadier streaming',items:[
+  'Streaming replies now redraw at a steady rate instead of on every typing tick.',
+  'Character images stay in place while a reply is being written.',
+  'Less work per second while a reply streams, which should reduce stutter.',
+  'The typing effect and its speed settings work as before.'
+ ]},
  {v:58,when:'29 December 2026',title:'No lorebook cap',items:[
   'Every triggered lorebook entry is now sent, not just the first eight.',
   'Lorebook text is no longer cut off at 3,000 characters.',
@@ -2030,8 +2036,10 @@ const swb=x=>{
  return `<div class="tools reply-versions">${count>1?`<button data-a="sl" aria-label="Previous reply" ${index===0?'disabled':''}>${I('left','sm')}</button><span aria-label="Reply version">${index+1} / ${count}</span><button data-a="sr" aria-label="Next reply" ${index>=count-1?'disabled':''}>${I('right','sm')}</button>`:''}<button data-a="regen">New reply</button><button data-a="cont">Continue</button></div>`;
 };
 function upd(){const h=S.chats[V.chat]||[],idx=h.length-1,b=document.querySelector(`.msg[data-i="${idx}"] .bub`);if(!b)return;
- if(V.shown==null){const now=performance.now();if(now-lastUpd<40)return;lastUpd=now}
- const t=V.shown!=null?V.shown:(h[idx]?.t||'');if(!t)return;b.innerHTML=rich(t,false);
+ const now=performance.now();if(now-lastUpd<60)return;lastUpd=now;
+ const t=V.shown!=null?V.shown:(h[idx]?.t||'');if(!t)return;const pics=[...b.querySelectorAll('img')];b.innerHTML=rich(t,false);
+ /* Keep images that are already on screen, so they do not reload and flash. */
+ b.querySelectorAll('img').forEach(n=>{const i=pics.findIndex(o=>o.getAttribute('src')===n.getAttribute('src'));if(i>=0)n.replaceWith(pics.splice(i,1)[0])});
  const m=$('main');if(m){m._r=null;m._parts=null;if(V.stick)m.scrollTop=m.scrollHeight}}
 function findHits(){
  const q=(V.fq||'').trim().toLowerCase();
