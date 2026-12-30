@@ -69,15 +69,19 @@
  }
  // Stage an outbox entry as soon as the local save commits, even when a
  // previous foreground request is still waiting for the home network.
+ let stageTimer=0,stageNow=null;
+ function flushStage(){const run=stageNow;stageNow=null;clearTimeout(stageTimer);run?.()}
+ document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushStage()});
  function saved(){
   schedule();
   if(!native||!idbOK||V.locked||V.picker)return;
   const id=ACCT_ID,state=S,sequence=++stageSequence;
-  (async()=>{
-   const b=await idbRaw(key(id));if(!b||!live(id,state))return;
+  stageNow=()=>(async()=>{
+   const b=await idbRaw(key(id));if(!b||!live(id,state)||sequence!==stageSequence)return;
    const text=snapshot(id),tag=await hash(text);
    if(live(id,state)&&sequence===stageSequence)await stage(id,b,text,tag,true);
   })().catch(e=>notice(id,labelError(e)));
+  clearTimeout(stageTimer);stageTimer=setTimeout(flushStage,1500);
  }
  async function take(id,state,b,remote,localText){
   const incoming=unpack(remote.payload);

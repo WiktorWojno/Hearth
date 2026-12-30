@@ -683,7 +683,7 @@ html[data-motion="off"] *,html[data-motion="off"] *::before,html[data-motion="of
 </div>
 <div id="app"></div>
 <input type="file" id="f" accept=".png,.json,image/png,application/json" multiple hidden><input type="file" id="fa" accept="image/*" hidden><input type="file" id="fi" accept="image/*" hidden><input type="file" id="fc" accept=".txt,.json,text/plain,application/json" hidden>
-<script>var VER=59,PUB='0.1';try{
+<script>var VER=60,PUB='0.1';try{
  const L=localStorage,o=L.getItem('hearth_ota'),m=o&&o.match(/var VER=(\d+)/),ov=m?+m[1]:0;
  /* A truncated download must never be written over the running app: that is
     how you get a half-rendered screen with pieces missing. */
@@ -767,7 +767,10 @@ const idbRaw=async(key,val,del)=>{const p=idb(),d=await p;return new Promise((re
 const kS=id=>id==='default'?'S':'S_'+id,fresh=()=>({chars:[],books:[],personas:[],chats:{},links:{},persona:null});
 const idbGet=()=>idbRaw(kS(ACCT_ID)),idbSet=v=>idbRaw(kS(ACCT_ID),v),saveAccountsTo=a=>idbRaw('accounts',a),saveAccounts=()=>saveAccountsTo(ACCOUNTS);
 let idbOK=false,tm;
-const save=()=>{S.ts=Date.now();if(!idbOK){try{localStorage.setItem('hearth',JSON.stringify(S));saveErr=false;clearSaveWarn()}catch(e){saveErr=true;saveWarn()}return}clearTimeout(tm);tm=setTimeout(()=>idbSet(S).then(()=>{saveErr=false;clearSaveWarn();window.HearthSync?.saved()}).catch(()=>{saveErr=true;saveWarn()}),250)};
+const save=()=>{S.ts=Date.now();if(!idbOK){try{localStorage.setItem('hearth',JSON.stringify(S));saveErr=false;clearSaveWarn()}catch(e){saveErr=true;saveWarn()}return}clearTimeout(tm);pend=true;tm=setTimeout(flushSave,600)};
+let pend=false;
+function flushSave(){if(!pend)return;pend=false;clearTimeout(tm);idbSet(S).then(()=>{saveErr=false;clearSaveWarn();window.HearthSync?.saved()}).catch(()=>{saveErr=true;saveWarn()})}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flushSave()});
 let V={loading:true,stick:true,tab:'home',chat:null,sheet:null,busy:false,edit:null,ctl:null,updReady:0,updChecking:false,fq:'',fcur:0,limit:0,vt:false,findMarks:false};
 const BOOT_AT=Date.now();let BOOT_DONE=false,BOOT_TIMER=0;
 /* The picker renders before any account is loaded, so remember the last
@@ -788,6 +791,12 @@ const THEMES=[
 /* Release notes under Profile → What's new. Newest first; items are plain
    text and are escaped when the catalog renders them. */
 const CHANGELOG=[
+ {v:60,when:'29 December 2026',title:'Lighter swiping',items:[
+  'Flipping quickly through alternate replies now saves once you pause, not after every swipe.',
+  'Device sync waits for a short pause before packing the whole account.',
+  'Anything still waiting is saved at once when you leave the app.',
+  'This lowers memory use during rapid swiping.'
+ ]},
  {v:59,when:'29 December 2026',title:'Steadier streaming',items:[
   'Streaming replies now redraw at a steady rate instead of on every typing tick.',
   'Character images stay in place while a reply is being written.',
